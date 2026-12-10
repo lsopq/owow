@@ -3,7 +3,6 @@ package com.example.music
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -14,6 +13,8 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -27,14 +28,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.lang.ref.WeakReference
 
 class SvitloNotificationListenerService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val publishMutex = Mutex()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeControllers: List<MediaController> = emptyList()
-    private val controllerCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
+    private val controllerCallbacks = mutableMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
 
     @Volatile
     private var lastPublishedPackage: String? = null
@@ -43,17 +46,13 @@ class SvitloNotificationListenerService : NotificationListenerService() {
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
             val mediaNotifications = readActiveMediaNotifications()
             val merged = mergeControllers(controllers.orEmpty(), mediaNotifications)
-            bindControllers(merged, mediaNotifications)
+            syncControllerCallbacksAndPublish(merged, mediaNotifications)
         }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeServiceRef = WeakReference(this)
         registerSessionListener()
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        registerSessionListener()
-        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -69,15 +68,19 @@ class SvitloNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        activeServiceRef = null
         unregisterAll()
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
+        activeServiceRef = null
         unregisterAll()
         scope.cancel()
         super.onDestroy()
     }
+
+    internal fun currentMediaNotifications(): List<StatusBarNotification> = readActiveMediaNotifications()
 
     private fun registerSessionListener() {
         val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
@@ -85,7 +88,7 @@ class SvitloNotificationListenerService : NotificationListenerService() {
         val component = ComponentName(this, SvitloNotificationListenerService::class.java)
         runCatching {
             manager.removeOnActiveSessionsChangedListener(sessionsChangedListener)
-            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, component)
+            manager.addOnActiveSessionsChangedListener(sessionsChangedListener, component, mainHandler)
         }
         refreshFromSessionsAndNotifications()
     }
@@ -97,7 +100,7 @@ class SvitloNotificationListenerService : NotificationListenerService() {
         }.getOrNull().orEmpty()
         val mediaNotifications = readActiveMediaNotifications()
         val merged = mergeControllers(sessionControllers, mediaNotifications)
-        bindControllers(merged, mediaNotifications)
+        syncControllerCallbacksAndPublish(merged, mediaNotifications)
     }
 
     private fun readActiveMediaNotifications(): List<StatusBarNotification> =
@@ -122,14 +125,26 @@ class SvitloNotificationListenerService : NotificationListenerService() {
         return result
     }
 
-    private fun bindControllers(
+    private fun syncControllerCallbacksAndPublish(
         controllers: List<MediaController>,
         mediaNotifications: List<StatusBarNotification>
     ) {
-        clearControllerCallbacks()
-        activeControllers = controllers
+        val incomingTokens = controllers.map { it.sessionToken }.toSet()
 
+        // Remove stale callbacks only for sessions that are gone
+        val iterator = controllerCallbacks.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in incomingTokens) {
+                runCatching { entry.value.first.unregisterCallback(entry.value.second) }
+                iterator.remove()
+            }
+        }
+
+        // Register callbacks only for newly discovered sessions
         for (controller in controllers) {
+            val token = controller.sessionToken
+            if (token in controllerCallbacks) continue
             val callback = object : MediaController.Callback() {
                 override fun onMetadataChanged(metadata: MediaMetadata?) {
                     publishBestSession(activeControllers, readActiveMediaNotifications())
@@ -140,16 +155,17 @@ class SvitloNotificationListenerService : NotificationListenerService() {
                 }
 
                 override fun onSessionDestroyed() {
-                    publishBestSession(
-                        activeControllers.filter { it != controller },
-                        readActiveMediaNotifications()
-                    )
+                    val remaining = activeControllers.filter { it.sessionToken != token }
+                    activeControllers = remaining
+                    controllerCallbacks.remove(token)
+                    publishBestSession(remaining, readActiveMediaNotifications())
                 }
             }
-            controller.registerCallback(callback)
-            controllerCallbacks[controller] = callback
+            runCatching { controller.registerCallback(callback, mainHandler) }
+            controllerCallbacks[token] = controller to callback
         }
 
+        activeControllers = controllers
         publishBestSession(controllers, mediaNotifications)
     }
 
@@ -194,19 +210,20 @@ class SvitloNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private fun clearControllerCallbacks() {
-        controllerCallbacks.forEach { (controller, callback) ->
+    private fun unregisterAll() {
+        controllerCallbacks.values.forEach { (controller, callback) ->
             runCatching { controller.unregisterCallback(callback) }
         }
         controllerCallbacks.clear()
-    }
-
-    private fun unregisterAll() {
-        clearControllerCallbacks()
         runCatching {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
         }
         activeControllers = emptyList()
+    }
+
+    companion object {
+        @Volatile
+        internal var activeServiceRef: WeakReference<SvitloNotificationListenerService>? = null
     }
 }
 
@@ -243,6 +260,15 @@ object MusicSessionHelper {
             parsed == expectedComponent ||
                 entry.equals(expected, ignoreCase = true) ||
                 entry.equals(shortExpected, ignoreCase = true)
+        }
+    }
+
+    fun requestRebindIfPermitted(context: Context) {
+        if (!isNotificationAccessGranted(context)) return
+        if (SvitloNotificationListenerService.activeServiceRef?.get() != null) return
+        runCatching {
+            val component = ComponentName(context, SvitloNotificationListenerService::class.java)
+            NotificationListenerService.requestRebind(component)
         }
     }
 
@@ -319,10 +345,25 @@ object MusicSessionHelper {
 
     suspend fun syncCurrentSessionNow(context: Context) {
         if (!isNotificationAccessGranted(context)) return
+        requestRebindIfPermitted(context)
+
         val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
         val component = ComponentName(context, SvitloNotificationListenerService::class.java)
-        val controllers = runCatching { manager.getActiveSessions(component) }.getOrNull().orEmpty()
-        val snapshot = resolveBestSnapshot(context, controllers, emptyList())
+        val sessionControllers = runCatching { manager.getActiveSessions(component) }.getOrNull().orEmpty()
+        val mediaNotifications = SvitloNotificationListenerService.activeServiceRef?.get()
+            ?.currentMediaNotifications()
+            .orEmpty()
+
+        val allControllers = sessionControllers.toMutableList()
+        val knownTokens = sessionControllers.map { it.sessionToken }.toMutableSet()
+        for (sbn in mediaNotifications) {
+            val token = extractMediaSessionToken(sbn.notification) ?: continue
+            if (knownTokens.add(token)) {
+                runCatching { MediaController(context, token) }.getOrNull()?.let { allControllers.add(it) }
+            }
+        }
+
+        val snapshot = resolveBestSnapshot(context, allControllers, mediaNotifications)
 
         val db = SvitloDatabase.getInstance(context)
         val repo = MusicRepository(context, db.musicStateDao())
@@ -355,7 +396,7 @@ object MusicSessionHelper {
         controllers: List<MediaController>,
         mediaNotifications: List<StatusBarNotification>
     ): MediaControllerSnapshot? {
-        val selected = pickPrimaryController(controllers)
+        val selected = pickPrimaryController(controllers, mediaNotifications)
         if (selected != null) {
             val base = extractSnapshot(selected)
             val matchingSbn = findMatchingNotification(selected, mediaNotifications)
@@ -380,7 +421,6 @@ object MusicSessionHelper {
             )
         }
 
-        // Fallback only when no MediaController exists for a posted media notification
         val stoppedPackages = controllers
             .filter {
                 val s = it.playbackState?.state
@@ -419,39 +459,65 @@ object MusicSessionHelper {
         return mediaNotifications.firstOrNull { it.packageName == pkg }
     }
 
-    fun pickPrimaryController(controllers: List<MediaController>): MediaController? {
+    fun pickPrimaryController(
+        controllers: List<MediaController>,
+        mediaNotifications: List<StatusBarNotification> = emptyList()
+    ): MediaController? {
         if (controllers.isEmpty()) return null
-        val playing = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
-        }
+
+        val playing = controllers.firstOrNull { isActivelyPlayingState(it.playbackState?.state) }
         if (playing != null) return playing
 
-        val pausedOrBuffering = controllers.firstOrNull {
-            val s = it.playbackState?.state
-            (s == PlaybackState.STATE_PAUSED || s == PlaybackState.STATE_BUFFERING) &&
-                !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        val pausedOrBuffering = controllers.firstOrNull { controller ->
+            val s = controller.playbackState?.state
+            (s == PlaybackState.STATE_PAUSED ||
+                s == PlaybackState.STATE_BUFFERING ||
+                s == PlaybackState.STATE_CONNECTING) &&
+                hasReadableTitle(controller, mediaNotifications)
         }
         if (pausedOrBuffering != null) return pausedOrBuffering
 
-        return controllers.firstOrNull {
-            val s = it.playbackState?.state
+        return controllers.firstOrNull { controller ->
+            val s = controller.playbackState?.state
             s != PlaybackState.STATE_STOPPED &&
                 s != PlaybackState.STATE_NONE &&
-                !it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+                hasReadableTitle(controller, mediaNotifications)
         }
+    }
+
+    private fun isActivelyPlayingState(state: Int?): Boolean =
+        state == PlaybackState.STATE_PLAYING ||
+            state == PlaybackState.STATE_FAST_FORWARDING ||
+            state == PlaybackState.STATE_REWINDING ||
+            state == PlaybackState.STATE_SKIPPING_TO_NEXT ||
+            state == PlaybackState.STATE_SKIPPING_TO_PREVIOUS
+
+    private fun hasReadableTitle(
+        controller: MediaController,
+        mediaNotifications: List<StatusBarNotification>
+    ): Boolean {
+        val meta = controller.metadata
+        if (!meta?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()) return true
+        if (!meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).isNullOrBlank()) return true
+        val matching = findMatchingNotification(controller, mediaNotifications) ?: return false
+        return extractNotificationFields(matching.notification, matching.packageName, matching.isOngoing)
+            ?.title?.isNotBlank() == true
     }
 
     fun extractSnapshot(controller: MediaController): MediaControllerSnapshot {
         val state = controller.playbackState?.state
-        val isPlaying = state == PlaybackState.STATE_PLAYING
+        val isPlaying = isActivelyPlayingState(state)
         val isStopped = state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_NONE
 
         val meta = controller.metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()
+            ?.takeIf { it.isNotEmpty() }
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim()
             ?: ""
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()
+            ?.takeIf { it.isNotEmpty() }
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim()
+            ?.takeIf { it.isNotEmpty() }
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.trim()
             ?: ""
         val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)

@@ -103,23 +103,21 @@ object WorkScheduler {
         )
     }
 
-    suspend fun enqueueSyncIfMissingOrStale(context: Context, maxAgeMillis: Long = 20L * 60L * 1000L) {
-        val db = SvitloDatabase.getInstance(context)
-        val latestUpdated = db.outageScheduleDao().getAll().maxOfOrNull { it.lastUpdatedMillis } ?: 0L
-        val isMissingOrStale = latestUpdated == 0L || (System.currentTimeMillis() - latestUpdated) > maxAgeMillis
-        if (!isMissingOrStale) return
-
+    fun ensurePeriodicSyncKeep(context: Context, intervalMinutes: Int) {
+        val safeMinutes = intervalMinutes.coerceAtLeast(15).toLong()
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        val request = OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
+        val request = PeriodicWorkRequestBuilder<ScheduleSyncWorker>(
+            safeMinutes, TimeUnit.MINUTES
+        )
             .setConstraints(constraints)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            IMMEDIATE_SYNC_NAME,
-            ExistingWorkPolicy.KEEP,
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PERIODIC_SYNC_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
             request
         )
     }

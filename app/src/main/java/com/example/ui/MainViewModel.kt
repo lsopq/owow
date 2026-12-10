@@ -19,6 +19,7 @@ import com.example.domain.model.AppSettings
 import com.example.domain.model.MusicTrackState
 import com.example.domain.model.OutageSchedule
 import com.example.domain.model.ScheduleStatus
+import com.example.domain.model.WidgetColorDefaults
 import com.example.domain.model.WidgetConfig
 import com.example.music.MusicSessionHelper
 import com.example.widget.SvitloWidgetReceiver
@@ -138,6 +139,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectedWidgetIdFlow.value = appWidgetId
     }
 
+    fun onAppResumed() {
+        viewModelScope.launch {
+            syncWidgetConfigsWithSystem()
+        }
+        refreshNotificationAccess()
+    }
+
     fun refreshNotificationAccess() {
         val ctx = getApplication<Application>()
         val granted = MusicSessionHelper.isNotificationAccessGranted(ctx)
@@ -181,6 +189,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             configRepository.saveWidgetConfig(updated)
             SvitloWidgetUpdater.updateAllWidgets(getApplication())
             WorkScheduler.scheduleNextStatusBoundary(getApplication())
+        }
+    }
+
+    fun resetSelectedWidgetColors() {
+        updateSelectedWidget { cfg ->
+            val defaults = WidgetColorDefaults.forTheme(cfg.themeMode)
+            cfg.copy(
+                textColorHex = defaults.textColorHex,
+                onStatusColorHex = defaults.onStatusColorHex,
+                offStatusColorHex = defaults.offStatusColorHex,
+                currentTimeColorHex = defaults.currentTimeColorHex,
+                scheduleBgColorHex = defaults.scheduleBgColorHex
+            )
+        }
+    }
+
+    fun applySelectedColorsToAllWidgets() {
+        viewModelScope.launch {
+            val src = uiState.value.selectedWidgetConfig
+            val all = uiState.value.allWidgetConfigs
+            for (cfg in all) {
+                configRepository.saveWidgetConfig(
+                    cfg.copy(
+                        themeMode = src.themeMode,
+                        textColorHex = src.textColorHex,
+                        onStatusColorHex = src.onStatusColorHex,
+                        offStatusColorHex = src.offStatusColorHex,
+                        currentTimeColorHex = src.currentTimeColorHex,
+                        scheduleBgColorHex = src.scheduleBgColorHex
+                    )
+                )
+            }
+            SvitloWidgetUpdater.updateAllWidgets(getApplication())
         }
     }
 

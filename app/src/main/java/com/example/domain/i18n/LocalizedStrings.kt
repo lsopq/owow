@@ -89,7 +89,14 @@ data class AppStrings(
     val widgetSizeCompact: String,
     val widgetSizeMedium: String,
     val widgetSizeLarge: String,
-    val widgetSizeHint: String
+    val widgetSizeHint: String,
+    val scheduleColorsHeader: String,
+    val currentTimeColorLabel: String,
+    val scheduleBgColorLabel: String,
+    val resetColorsButton: String,
+    val applyColorsToAllButton: String,
+    val colorsResetDone: String,
+    val colorsAppliedAllDone: String
 )
 
 object LocalizedStrings {
@@ -187,7 +194,14 @@ object LocalizedStrings {
         widgetSizeCompact = "Компактний",
         widgetSizeMedium = "Середній",
         widgetSizeLarge = "Великий",
-        widgetSizeHint = "Авто адаптується до розміру сітки на робочому столі; межі віджета можна розтягувати вручну на екрані."
+        widgetSizeHint = "Авто адаптується до розміру сітки на робочому столі; межі віджета можна розтягувати вручну на екрані.",
+        scheduleColorsHeader = "Кольори графіка",
+        currentTimeColorLabel = "Колір поточного часу",
+        scheduleBgColorLabel = "Колір фону графіка",
+        resetColorsButton = "Скинути кольори",
+        applyColorsToAllButton = "Для всіх віджетів",
+        colorsResetDone = "Кольори скинуто до стандартних",
+        colorsAppliedAllDone = "Кольори застосовано до всіх віджетів"
     )
 
     private val en = AppStrings(
@@ -277,7 +291,14 @@ object LocalizedStrings {
         widgetSizeCompact = "Compact",
         widgetSizeMedium = "Medium",
         widgetSizeLarge = "Large",
-        widgetSizeHint = "Auto adapts to your launcher grid size; drag widget edges on the home screen to resize anytime."
+        widgetSizeHint = "Auto adapts to your launcher grid size; drag widget edges on the home screen to resize anytime.",
+        scheduleColorsHeader = "Schedule Colors",
+        currentTimeColorLabel = "Current time color",
+        scheduleBgColorLabel = "Schedule background color",
+        resetColorsButton = "Reset colors",
+        applyColorsToAllButton = "Apply to all widgets",
+        colorsResetDone = "Colors reset to defaults",
+        colorsAppliedAllDone = "Colors applied to all widgets"
     )
 
     private val hu = AppStrings(
@@ -367,7 +388,14 @@ object LocalizedStrings {
         widgetSizeCompact = "Kompakt",
         widgetSizeMedium = "Közepes",
         widgetSizeLarge = "Nagy",
-        widgetSizeHint = "Az Auto mód követi a kezdőképernyő rácsát; a widget szélei kézzel is átméretezhetők."
+        widgetSizeHint = "Az Auto mód követi a kezdőképernyő rácsát; a widget szélei kézzel is átméretezhetők.",
+        scheduleColorsHeader = "Ütemterv színei",
+        currentTimeColorLabel = "Aktuális idő színe",
+        scheduleBgColorLabel = "Ütemterv háttere",
+        resetColorsButton = "Színek visszaállítása",
+        applyColorsToAllButton = "Minden widgetre",
+        colorsResetDone = "Színek visszaállítva",
+        colorsAppliedAllDone = "Színek alkalmazva minden widgetre"
     )
 
     private val ru = AppStrings(
@@ -457,6 +485,13 @@ object LocalizedStrings {
         widgetSizeCompact = "Компактный",
         widgetSizeMedium = "Средний",
         widgetSizeLarge = "Большой",
-        widgetSizeHint = "Авто подстраивается под сетку рабочего стола; границы виджета также можно растягивать вручную."
+        widgetSizeHint = "Авто подстраивается под сетку рабочего стола; границы виджета также можно растягивать вручную.",
+        scheduleColorsHeader = "Цвета графика",
+        currentTimeColorLabel = "Цвет текущего времени",
+        scheduleBgColorLabel = "Цвет фона графика",
+        resetColorsButton = "Сбросить цвета",
+        applyColorsToAllButton = "Ко всем виджетам",
+        colorsResetDone = "Цвета сброшены по умолчанию",
+        colorsAppliedAllDone = "Цвета применены ко всем виджетам"
     )
 }

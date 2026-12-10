@@ -135,6 +135,41 @@ data class ScheduleStatus(
     val hasData: Boolean
 )
 
+object WidgetColorDefaults {
+    const val DARK_TEXT = 0xFFF2F5F8L
+    const val LIGHT_TEXT = 0xFF101721L
+    const val DARK_SCHEDULE_BG = 0xFF151C26L
+    const val LIGHT_SCHEDULE_BG = 0xFFE8EEF5L
+    const val DEFAULT_ON = 0xFF2EE59DL
+    const val DEFAULT_OFF = 0xFFFF5C5CL
+    const val DEFAULT_CURRENT_TIME = 0xFFFFD166L
+
+    fun forTheme(themeMode: WidgetThemeMode): WidgetColorPalette = when (themeMode) {
+        WidgetThemeMode.DARK -> WidgetColorPalette(
+            textColorHex = DARK_TEXT,
+            onStatusColorHex = DEFAULT_ON,
+            offStatusColorHex = DEFAULT_OFF,
+            currentTimeColorHex = DEFAULT_CURRENT_TIME,
+            scheduleBgColorHex = DARK_SCHEDULE_BG
+        )
+        WidgetThemeMode.LIGHT -> WidgetColorPalette(
+            textColorHex = LIGHT_TEXT,
+            onStatusColorHex = 0xFF0E9F6EL,
+            offStatusColorHex = 0xFFE02424L,
+            currentTimeColorHex = 0xFFD97706L,
+            scheduleBgColorHex = LIGHT_SCHEDULE_BG
+        )
+    }
+}
+
+data class WidgetColorPalette(
+    val textColorHex: Long,
+    val onStatusColorHex: Long,
+    val offStatusColorHex: Long,
+    val currentTimeColorHex: Long,
+    val scheduleBgColorHex: Long
+)
+
 data class WidgetConfig(
     val appWidgetId: Int,
     val queue: String = "1.1",
@@ -142,9 +177,11 @@ data class WidgetConfig(
     val sizePreset: WidgetSizePreset = WidgetSizePreset.AUTO,
     val backgroundUri: String? = null,
     val backgroundAlpha: Float = 0.92f,
-    val textColorHex: Long = 0xFFF2F5F8L,
-    val onStatusColorHex: Long = 0xFF2EE59DL,
-    val offStatusColorHex: Long = 0xFFFF5C5CL,
+    val textColorHex: Long = WidgetColorDefaults.DARK_TEXT,
+    val onStatusColorHex: Long = WidgetColorDefaults.DEFAULT_ON,
+    val offStatusColorHex: Long = WidgetColorDefaults.DEFAULT_OFF,
+    val currentTimeColorHex: Long = WidgetColorDefaults.DEFAULT_CURRENT_TIME,
+    val scheduleBgColorHex: Long = WidgetColorDefaults.DARK_SCHEDULE_BG,
     val scaleFactor: Float = 1.0f,
     val cornerRadiusDp: Int = 20,
     val showQueue: Boolean = true,

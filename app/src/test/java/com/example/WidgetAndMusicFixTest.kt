@@ -15,14 +15,22 @@ import com.example.data.local.SvitloDatabase
 import com.example.data.repository.WidgetConfigRepository
 import com.example.domain.i18n.LocalizedStrings
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.KYIV_ZONE
+import com.example.domain.model.LightInterval
+import com.example.domain.model.OutageInterval
+import com.example.domain.model.PowerState
+import com.example.domain.model.ScheduleStatus
+import com.example.domain.model.WidgetColorDefaults
 import com.example.domain.model.WidgetConfig
-import com.example.domain.model.WidgetSizePreset
+import com.example.domain.model.WidgetThemeMode
 import com.example.music.MusicSessionHelper
 import com.example.widget.EffectiveWidgetSize
+import com.example.widget.WidgetTimelineRenderer
 import com.example.widget.resolveEffectiveWidgetSize
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,6 +38,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -60,38 +71,29 @@ class WidgetAndMusicFixTest {
     }
 
     @Test
-    fun `resolveEffectiveWidgetSize respects explicit presets and AUTO DpSize bounds`() {
+    fun `resolveEffectiveWidgetSize adapts strictly to launcher DpSize bounds`() {
+        assertEquals(
+            EffectiveWidgetSize.TINY_STRIP,
+            resolveEffectiveWidgetSize(DpSize(220.dp, 56.dp))
+        )
         assertEquals(
             EffectiveWidgetSize.COMPACT,
-            resolveEffectiveWidgetSize(WidgetSizePreset.COMPACT, DpSize(320.dp, 260.dp))
+            resolveEffectiveWidgetSize(DpSize(140.dp, 110.dp))
         )
         assertEquals(
             EffectiveWidgetSize.MEDIUM,
-            resolveEffectiveWidgetSize(WidgetSizePreset.MEDIUM, DpSize(120.dp, 60.dp))
+            resolveEffectiveWidgetSize(DpSize(250.dp, 110.dp))
         )
         assertEquals(
             EffectiveWidgetSize.LARGE,
-            resolveEffectiveWidgetSize(WidgetSizePreset.LARGE, DpSize(120.dp, 60.dp))
-        )
-
-        assertEquals(
-            EffectiveWidgetSize.COMPACT,
-            resolveEffectiveWidgetSize(WidgetSizePreset.AUTO, DpSize(160.dp, 80.dp))
-        )
-        assertEquals(
-            EffectiveWidgetSize.MEDIUM,
-            resolveEffectiveWidgetSize(WidgetSizePreset.AUTO, DpSize(280.dp, 130.dp))
-        )
-        assertEquals(
-            EffectiveWidgetSize.LARGE,
-            resolveEffectiveWidgetSize(WidgetSizePreset.AUTO, DpSize(280.dp, 230.dp))
+            resolveEffectiveWidgetSize(DpSize(250.dp, 200.dp))
         )
     }
 
     @Test
-    fun `database migration 1 to 2 preserves widget config and defaults sizePreset to AUTO`() = runTest {
+    fun `database migration 1 to 3 preserves widget config and persists all 5 schedule colors`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbName = "migration_1_2_test.db"
+        val dbName = "migration_1_3_test.db"
         context.getDatabasePath(dbName).delete()
 
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -193,21 +195,102 @@ class WidgetAndMusicFixTest {
 
         val migratedDb = Room.databaseBuilder(context, SvitloDatabase::class.java, dbName)
             .allowMainThreadQueries()
-            .addMigrations(SvitloDatabase.MIGRATION_1_2)
+            .addMigrations(SvitloDatabase.MIGRATION_1_2, SvitloDatabase.MIGRATION_2_3)
             .build()
         val repo = WidgetConfigRepository(migratedDb.widgetConfigDao(), migratedDb.appSettingsDao())
 
         val existing = repo.getOrCreateWidgetConfig(42)
         assertEquals("4.1", existing.queue)
-        assertEquals(WidgetSizePreset.AUTO, existing.sizePreset)
+        assertEquals(WidgetColorDefaults.DEFAULT_CURRENT_TIME, existing.currentTimeColorHex)
+        assertEquals(WidgetColorDefaults.DARK_SCHEDULE_BG, existing.scheduleBgColorHex)
 
-        repo.saveWidgetConfig(existing.copy(sizePreset = WidgetSizePreset.LARGE, isExpanded = true))
+        repo.saveWidgetConfig(
+            existing.copy(
+                isExpanded = true,
+                onStatusColorHex = 0xFF38BDF8L,
+                offStatusColorHex = 0xFFF97316L,
+                currentTimeColorHex = 0xFFEC4899L,
+                textColorHex = 0xFFD6E2F0L,
+                scheduleBgColorHex = 0xFF1E293BL
+            )
+        )
         val updated = repo.getOrCreateWidgetConfig(42)
-        assertEquals(WidgetSizePreset.LARGE, updated.sizePreset)
         assertTrue(updated.isExpanded)
+        assertEquals(0xFF38BDF8L, updated.onStatusColorHex)
+        assertEquals(0xFFF97316L, updated.offStatusColorHex)
+        assertEquals(0xFFEC4899L, updated.currentTimeColorHex)
+        assertEquals(0xFFD6E2F0L, updated.textColorHex)
+        assertEquals(0xFF1E293BL, updated.scheduleBgColorHex)
 
         migratedDb.close()
         context.getDatabasePath(dbName).delete()
+    }
+
+    @Test
+    fun `timeline renderer builds 24h segments and renders custom schedule colors`() {
+        val status = ScheduleStatus(
+            powerState = PowerState.ON,
+            nextSwitchTime = LocalTime.of(12, 0),
+            nextSwitchIsOff = true,
+            nextSwitchPending = false,
+            currentInterval = null,
+            todayIntervals = listOf(
+                OutageInterval(startTime = LocalTime.of(12, 0), endTime = LocalTime.of(18, 0))
+            ),
+            lightIntervals = listOf(
+                LightInterval(startTime = LocalTime.MIDNIGHT, endTime = LocalTime.of(12, 0)),
+                LightInterval(startTime = LocalTime.of(18, 0), endTime = LocalTime.MIDNIGHT, endsAtMidnight = true)
+            ),
+            isStale = false,
+            hasConflict = false,
+            hasData = true
+        )
+
+        val segments = WidgetTimelineRenderer.buildTimelineSegments(status)
+        assertEquals(3, segments.size)
+        assertFalse(segments[0].isOff) // 00:00-12:00 ON
+        assertTrue(segments[1].isOff)  // 12:00-18:00 OFF
+        assertFalse(segments[2].isOff) // 18:00-24:00 ON
+
+        val fixedNow = ZonedDateTime.of(LocalDate.of(2026, 12, 10), LocalTime.of(6, 0), KYIV_ZONE)
+            .toInstant()
+            .toEpochMilli()
+
+        val configA = WidgetConfig(
+            appWidgetId = 1,
+            onStatusColorHex = 0xFF00FF00L,
+            offStatusColorHex = 0xFFFF0000L,
+            currentTimeColorHex = 0xFF0000FFL,
+            textColorHex = 0xFFFFFFFFL,
+            scheduleBgColorHex = 0xFF112233L
+        )
+        val configB = configA.copy(
+            onStatusColorHex = 0xFF22C55EL,
+            offStatusColorHex = 0xFFF97316L,
+            currentTimeColorHex = 0xFFF59E0BL,
+            textColorHex = 0xFF101721L,
+            scheduleBgColorHex = 0xFFE8EEF5L
+        )
+
+        val bmpA = WidgetTimelineRenderer.renderTimelineBitmap(status, configA, compact = false, nowMillis = fixedNow)
+        val bmpASame = WidgetTimelineRenderer.renderTimelineBitmap(status, configA, compact = false, nowMillis = fixedNow)
+        val bmpB = WidgetTimelineRenderer.renderTimelineBitmap(status, configB, compact = false, nowMillis = fixedNow)
+        val bmpCompact = WidgetTimelineRenderer.renderTimelineBitmap(status, configA, compact = true, nowMillis = fixedNow)
+
+        assertEquals(480, bmpA.width)
+        assertEquals(74, bmpA.height)
+        assertEquals(360, bmpCompact.width)
+        assertEquals(42, bmpCompact.height)
+        assertTrue(bmpA === bmpASame)
+        assertFalse(bmpA === bmpB)
+    }
+
+    @Test
+    fun `theme defaults provide distinct dark and light 5-color palettes`() {
+        val dark = WidgetColorDefaults.forTheme(WidgetThemeMode.DARK)
+        val light = WidgetColorDefaults.forTheme(WidgetThemeMode.LIGHT)
+        assertNotEquals(dark.textColorHex, light.textColorHex)
+        assertNotEquals(dark.scheduleBgColorHex, light.scheduleBgColorHex)
     }
 
     @Test

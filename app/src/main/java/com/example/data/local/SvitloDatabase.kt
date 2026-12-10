@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppSettingsEntity::class,
         MusicStateEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SvitloDatabase : RoomDatabase() {
@@ -35,6 +35,17 @@ abstract class SvitloDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE widget_configs ADD COLUMN currentTimeColorHex INTEGER NOT NULL DEFAULT 4294955366"
+                )
+                db.execSQL(
+                    "ALTER TABLE widget_configs ADD COLUMN scheduleBgColorHex INTEGER NOT NULL DEFAULT 4279573542"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SvitloDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -42,7 +53,7 @@ abstract class SvitloDatabase : RoomDatabase() {
                     SvitloDatabase::class.java,
                     "svitlo_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
                     onSelectWidget = viewModel::selectWidgetId,
                     onSelectQueue = { q -> viewModel.updateSelectedWidget { it.copy(queue = q) } },
                     onUpdateWidget = viewModel::updateSelectedWidget,
+                    onResetWidgetColors = viewModel::resetSelectedWidgetColors,
+                    onApplyColorsToAll = viewModel::applySelectedColorsToAllWidgets,
                     onPickBackgroundPhoto = viewModel::saveBackgroundPhoto,
                     onClearBackgroundPhoto = viewModel::clearBackgroundPhoto,
                     onUpdateSettings = viewModel::updateAppSettings,
@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshNotificationAccess()
+        viewModel.onAppResumed()
     }
 }
 
@@ -106,6 +108,8 @@ fun SvitloMainScaffold(
     onSelectWidget: (Int) -> Unit,
     onSelectQueue: (String) -> Unit,
     onUpdateWidget: ((com.example.domain.model.WidgetConfig) -> com.example.domain.model.WidgetConfig) -> Unit,
+    onResetWidgetColors: () -> Unit,
+    onApplyColorsToAll: () -> Unit,
     onPickBackgroundPhoto: (android.net.Uri) -> Unit,
     onClearBackgroundPhoto: () -> Unit,
     onUpdateSettings: ((com.example.domain.model.AppSettings) -> com.example.domain.model.AppSettings) -> Unit,
@@ -223,8 +227,11 @@ fun SvitloMainScaffold(
                         CustomizeTabScreen(
                             uiState = uiState,
                             strings = strings,
+                            snackbarHostState = snackbarHostState,
                             onSelectWidget = onSelectWidget,
                             onUpdateWidget = onUpdateWidget,
+                            onResetColors = onResetWidgetColors,
+                            onApplyColorsToAll = onApplyColorsToAll,
                             onPickBackgroundPhoto = onPickBackgroundPhoto,
                             onClearBackgroundPhoto = onClearBackgroundPhoto
                         )

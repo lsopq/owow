@@ -10,6 +10,7 @@ import com.example.domain.model.MusicTrackState
 import com.example.domain.model.OutageInterval
 import com.example.domain.model.OutageSchedule
 import com.example.domain.model.OutageType
+import com.example.domain.model.WidgetColorDefaults
 import com.example.domain.model.WidgetConfig
 import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
@@ -57,7 +58,9 @@ data class WidgetConfigEntity(
     val showFullSchedule: Boolean,
     val isExpanded: Boolean,
     val languageCode: String,
-    val sizePreset: String = WidgetSizePreset.AUTO.name
+    val sizePreset: String = WidgetSizePreset.AUTO.name,
+    val currentTimeColorHex: Long = WidgetColorDefaults.DEFAULT_CURRENT_TIME,
+    val scheduleBgColorHex: Long = WidgetColorDefaults.DARK_SCHEDULE_BG
 )
 
 @Entity(tableName = "app_settings")
@@ -196,6 +199,8 @@ fun WidgetConfigEntity.toDomain(): WidgetConfig = WidgetConfig(
     textColorHex = textColorHex,
     onStatusColorHex = onStatusColorHex,
     offStatusColorHex = offStatusColorHex,
+    currentTimeColorHex = currentTimeColorHex,
+    scheduleBgColorHex = scheduleBgColorHex,
     scaleFactor = scaleFactor,
     cornerRadiusDp = cornerRadiusDp,
     showQueue = showQueue,
@@ -220,6 +225,8 @@ fun WidgetConfig.toEntity(): WidgetConfigEntity = WidgetConfigEntity(
     textColorHex = textColorHex,
     onStatusColorHex = onStatusColorHex,
     offStatusColorHex = offStatusColorHex,
+    currentTimeColorHex = currentTimeColorHex,
+    scheduleBgColorHex = scheduleBgColorHex,
     scaleFactor = scaleFactor,
     cornerRadiusDp = cornerRadiusDp,
     showQueue = showQueue,

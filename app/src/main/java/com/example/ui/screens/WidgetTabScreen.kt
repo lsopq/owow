@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,14 +27,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,7 +55,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,7 +80,6 @@ import com.example.domain.model.PowerState
 import com.example.domain.model.SUPPORTED_QUEUES
 import com.example.domain.model.ScheduleStatus
 import com.example.domain.model.WidgetConfig
-import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
 import com.example.ui.MainUiState
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -80,8 +87,10 @@ import com.example.ui.theme.PowerOffRed
 import com.example.ui.theme.PowerOnGreen
 import com.example.ui.theme.StaleAmber
 import com.example.widget.WidgetBitmapHelper
+import com.example.widget.WidgetTimelineRenderer
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -176,7 +185,7 @@ fun WidgetTabScreen(
             }
         }
 
-        // Live Interactive Widget Preview matching Glance layout
+        // Live Interactive Widget Preview matching Glance layout & 5 schedule colors
         item {
             Box(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
@@ -193,26 +202,6 @@ fun WidgetTabScreen(
                     }
                 )
             }
-        }
-
-        // Widget Size Selector (Auto / Compact / Medium / Large)
-        item {
-            WidgetSizeSelectorCard(
-                selectedPreset = uiState.selectedWidgetConfig.sizePreset,
-                strings = appStrings,
-                onSelectPreset = { preset ->
-                    onUpdateWidget { current ->
-                        val nextExpanded = when (preset) {
-                            WidgetSizePreset.COMPACT -> false
-                            WidgetSizePreset.MEDIUM -> false
-                            WidgetSizePreset.LARGE -> true
-                            WidgetSizePreset.AUTO -> current.isExpanded
-                        }
-                        current.copy(sizePreset = preset, isExpanded = nextExpanded)
-                    }
-                },
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
-            )
         }
 
         // Full Schedule Summary directly on Home Screen
@@ -458,10 +447,7 @@ fun WidgetLivePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalizedStrings.forLanguage(config.language)
-    val isCompactPreset = config.sizePreset == WidgetSizePreset.COMPACT
-    val isLargePreset = config.sizePreset == WidgetSizePreset.LARGE
-    val scale = (if (isCompactPreset) config.scaleFactor * 0.9f else config.scaleFactor)
-        .coerceIn(0.76f, 1.3f)
+    val scale = config.scaleFactor.coerceIn(0.76f, 1.3f)
     val isDark = config.themeMode == WidgetThemeMode.DARK
 
     val baseBg = if (isDark) Color(0xFF0E131A) else Color(0xFFF6F8FB)
@@ -469,13 +455,15 @@ fun WidgetLivePreviewCard(
     val dividerColor = if (isDark) Color(0x33FFFFFF) else Color(0x22000000)
 
     val textColor = Color(config.textColorHex)
-    val secondaryColor = textColor.copy(alpha = 0.72f)
+    val secondaryColor = textColor.copy(alpha = 0.74f)
     val onColor = Color(config.onStatusColorHex)
     val offColor = Color(config.offStatusColorHex)
+    val currentTimeColor = Color(config.currentTimeColorHex)
+    val scheduleBgColor = Color(config.scheduleBgColorHex)
     val statusColor = when (status.powerState) {
         PowerState.ON -> onColor
         PowerState.OFF -> offColor
-        PowerState.NO_DATA -> Color(0xFFFFB020)
+        PowerState.NO_DATA -> currentTimeColor
     }
 
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
@@ -483,11 +471,13 @@ fun WidgetLivePreviewCard(
     val context = LocalContext.current
     val allowedBackgroundUri = WidgetBitmapHelper.resolveAllowedBackgroundUri(context, config.backgroundUri)
 
+    val nowKyiv: ZonedDateTime = remember(System.currentTimeMillis() / 60_000L) {
+        Instant.now().atZone(KYIV_ZONE)
+    }
+    val currentTimeStr = "%02d:%02d".format(nowKyiv.hour, nowKyiv.minute)
+
     Box(
         modifier = modifier
-            .then(
-                if (isCompactPreset) Modifier.widthIn(max = 260.dp) else Modifier
-            )
             .fillMaxWidth()
             .clip(shape)
             .background(baseBg.copy(alpha = config.backgroundAlpha.coerceIn(0.15f, 1.0f)))
@@ -511,7 +501,7 @@ fun WidgetLivePreviewCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(if (isCompactPreset) 10.dp else 14.dp)
+                .padding(14.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -550,7 +540,7 @@ fun WidgetLivePreviewCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(statusColor.copy(alpha = 0.18f))
+                                .background(statusColor.copy(alpha = 0.20f))
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
@@ -563,11 +553,20 @@ fun WidgetLivePreviewCard(
                         }
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = currentTimeStr,
+                        color = currentTimeColor,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (12f * scale).sp
+                    )
+
                     if (status.isStale || status.hasConflict) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (status.hasConflict) strings.conflictBadge else strings.staleBadge,
-                            color = Color(0xFFFFB020),
+                            color = currentTimeColor,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = (10f * scale).sp
@@ -609,16 +608,35 @@ fun WidgetLivePreviewCard(
                 }
             }
 
+            if (config.showFullSchedule) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ScheduleTimelinePreviewBar(
+                    status = status,
+                    nowKyiv = nowKyiv,
+                    onColor = onColor,
+                    offColor = offColor,
+                    currentTimeColor = currentTimeColor,
+                    labelColor = textColor,
+                    scheduleBgColor = scheduleBgColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onToggleExpand)
+                )
+            }
+
             AnimatedVisibility(
                 visible = expanded && config.showFullSchedule,
                 enter = androidx.compose.animation.expandVertically(spring()),
                 exit = androidx.compose.animation.shrinkVertically(spring())
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = dividerColor)
-                    Spacer(modifier = Modifier.height(8.dp))
-
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheduleBgColor)
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
                     if (!status.hasData) {
                         Text(
                             text = strings.noDataExplanation,
@@ -712,7 +730,7 @@ fun WidgetLivePreviewCard(
                     } else {
                         val parts = buildList {
                             if (config.showTrackTitle && music.title.isNotBlank()) add(music.title)
-                            if (config.showArtist && !isCompactPreset && music.artist.isNotBlank()) add(music.artist)
+                            if (config.showArtist && music.artist.isNotBlank()) add(music.artist)
                         }
                         val joined = parts.joinToString(" — ").ifBlank { strings.noMusicPlaying }
                         if (!music.isPlaying) "❚❚ $joined" else joined
@@ -721,7 +739,7 @@ fun WidgetLivePreviewCard(
                     Text(
                         text = line,
                         color = if (music.hasActiveSession) textColor else secondaryColor,
-                        fontSize = (if (isCompactPreset) 11.5f else if (isLargePreset) 13f else 12.5f * scale).sp,
+                        fontSize = (12.5f * scale).sp,
                         fontWeight = if (music.hasActiveSession && music.isPlaying) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -732,52 +750,104 @@ fun WidgetLivePreviewCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WidgetSizeSelectorCard(
-    selectedPreset: WidgetSizePreset,
-    strings: AppStrings,
-    onSelectPreset: (WidgetSizePreset) -> Unit,
+private fun ScheduleTimelinePreviewBar(
+    status: ScheduleStatus,
+    nowKyiv: ZonedDateTime,
+    onColor: Color,
+    offColor: Color,
+    currentTimeColor: Color,
+    labelColor: Color,
+    scheduleBgColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val segments = remember(status) { WidgetTimelineRenderer.buildTimelineSegments(status) }
+    val currentMinute = (nowKyiv.hour * 60 + nowKyiv.minute).coerceIn(0, 1439)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(scheduleBgColor)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = strings.widgetSizeLabel,
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                WidgetSizePreset.entries.forEach { preset ->
-                    val label = when (preset) {
-                        WidgetSizePreset.AUTO -> strings.widgetSizeAuto
-                        WidgetSizePreset.COMPACT -> strings.widgetSizeCompact
-                        WidgetSizePreset.MEDIUM -> strings.widgetSizeMedium
-                        WidgetSizePreset.LARGE -> strings.widgetSizeLarge
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+        ) {
+            val barTop = 3.dp.toPx()
+            val barBottom = size.height - 3.dp.toPx()
+            val barHeight = (barBottom - barTop).coerceAtLeast(4f)
+            val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+
+            val clip = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        left = 0f,
+                        top = barTop,
+                        right = size.width,
+                        bottom = barBottom,
+                        cornerRadius = corner
+                    )
+                )
+            }
+
+            clipPath(clip) {
+                if (!status.hasData || segments.isEmpty()) {
+                    drawRect(
+                        color = labelColor.copy(alpha = 0.22f),
+                        topLeft = Offset(0f, barTop),
+                        size = Size(size.width, barHeight)
+                    )
+                } else {
+                    for (seg in segments) {
+                        val left = (seg.startMinute / 1440f) * size.width
+                        val right = (seg.endMinute / 1440f) * size.width
+                        drawRect(
+                            color = if (seg.isOff) offColor else onColor,
+                            topLeft = Offset(left, barTop),
+                            size = Size((right - left).coerceAtLeast(1f), barHeight)
+                        )
                     }
-                    FilterChip(
-                        selected = selectedPreset == preset,
-                        onClick = { onSelectPreset(preset) },
-                        label = { Text(label) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("widget_size_${preset.name.lowercase()}")
+                }
+                for (hour in listOf(6, 12, 18)) {
+                    val x = (hour / 24f) * size.width
+                    drawLine(
+                        color = scheduleBgColor.copy(alpha = 0.55f),
+                        start = Offset(x, barTop),
+                        end = Offset(x, barBottom),
+                        strokeWidth = 1.5.dp.toPx()
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = strings.widgetSizeHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            val nowX = (currentMinute / 1440f) * size.width
+            drawLine(
+                color = currentTimeColor,
+                start = Offset(nowX, 0f),
+                end = Offset(nowX, size.height),
+                strokeWidth = 2.5.dp.toPx()
             )
+            drawCircle(
+                color = currentTimeColor,
+                radius = 3.5.dp.toPx(),
+                center = Offset(nowX, 3.dp.toPx())
+            )
+        }
+
+        Spacer(modifier = Modifier.height(3.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("00", "06", "12", "18", "24").forEach { hourLabel ->
+                Text(
+                    text = hourLabel,
+                    color = labelColor.copy(alpha = 0.85f),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp
+                )
+            }
         }
     }
 }
