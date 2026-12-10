@@ -83,7 +83,13 @@ data class AppStrings(
     val widgetSetupGuideTitle: String,
     val widgetSetupGuideBody: String,
     val rawCommandsTitle: String,
-    val errorPrefix: String
+    val errorPrefix: String,
+    val widgetSizeLabel: String,
+    val widgetSizeAuto: String,
+    val widgetSizeCompact: String,
+    val widgetSizeMedium: String,
+    val widgetSizeLarge: String,
+    val widgetSizeHint: String
 )
 
 object LocalizedStrings {
@@ -95,8 +101,8 @@ object LocalizedStrings {
     }
 
     private val uk = AppStrings(
-        appTitle = "Svitlo · Берегове",
-        regionLabel = "Берегове · Закарпаттяобленерго",
+        appTitle = "Світло",
+        regionLabel = "Закарпаттяобленерго",
         tabWidgets = "Віджет",
         tabSchedule = "Графік",
         tabCustomize = "Вигляд",
@@ -173,14 +179,20 @@ object LocalizedStrings {
         notificationPermissionReason = "Дозвіл на читання сповіщень потрібен Android API (MediaSessionManager), щоб віджет бачив поточний трек, виконавця та обкладинку з будь-якого плеєра. Особисті повідомлення не збираються та не передаються.",
         openSystemSettings = "Відкрити системні налаштування",
         widgetSetupGuideTitle = "Як додати віджет",
-        widgetSetupGuideBody = "1. Утримуйте палець на вільному місці робочого столу.\n2. Натисніть «Віджети» та знайдіть Svitlo.\n3. Перетягніть віджет на екран — налаштуйте чергу та вигляд окремо для кожного примірника.",
+        widgetSetupGuideBody = "1. Утримуйте палець на вільному місці робочого столу.\n2. Натисніть «Віджети» та знайдіть Світло.\n3. Перетягніть віджет на екран — налаштуйте чергу та вигляд окремо для кожного примірника.",
         rawCommandsTitle = "Офіційні оперативні команди",
-        errorPrefix = "Помилка"
+        errorPrefix = "Помилка",
+        widgetSizeLabel = "Розмір віджета",
+        widgetSizeAuto = "Авто",
+        widgetSizeCompact = "Компактний",
+        widgetSizeMedium = "Середній",
+        widgetSizeLarge = "Великий",
+        widgetSizeHint = "Авто адаптується до розміру сітки на робочому столі; межі віджета можна розтягувати вручну на екрані."
     )
 
     private val en = AppStrings(
-        appTitle = "Svitlo · Berehove",
-        regionLabel = "Berehove · Zakarpattyaoblenergo",
+        appTitle = "Svitlo",
+        regionLabel = "Zakarpattyaoblenergo",
         tabWidgets = "Widget",
         tabSchedule = "Schedule",
         tabCustomize = "Style",
@@ -259,12 +271,18 @@ object LocalizedStrings {
         widgetSetupGuideTitle = "How to place a widget",
         widgetSetupGuideBody = "1. Long-press an empty space on your home screen.\n2. Open Widgets and select Svitlo.\n3. Place the widget — each instance keeps its own queue, colors, and language.",
         rawCommandsTitle = "Official Dispatch Commands",
-        errorPrefix = "Error"
+        errorPrefix = "Error",
+        widgetSizeLabel = "Widget size",
+        widgetSizeAuto = "Auto",
+        widgetSizeCompact = "Compact",
+        widgetSizeMedium = "Medium",
+        widgetSizeLarge = "Large",
+        widgetSizeHint = "Auto adapts to your launcher grid size; drag widget edges on the home screen to resize anytime."
     )
 
     private val hu = AppStrings(
-        appTitle = "Svitlo · Beregszász",
-        regionLabel = "Beregszász · Kárpátalja Áramszolgáltató",
+        appTitle = "Svitlo",
+        regionLabel = "Kárpátalja Áramszolgáltató",
         tabWidgets = "Widget",
         tabSchedule = "Ütemterv",
         tabCustomize = "Kinézet",
@@ -343,12 +361,18 @@ object LocalizedStrings {
         widgetSetupGuideTitle = "Widget elhelyezése",
         widgetSetupGuideBody = "1. Tartsa nyomva a kezdőképernyő üres részét.\n2. Válassza a Widgetek menüt és a Svitlo elemet.\n3. Minden példány külön sorral, színnel és nyelvvel testreszabható.",
         rawCommandsTitle = "Hivatalos diszpécser parancsok",
-        errorPrefix = "Hiba"
+        errorPrefix = "Hiba",
+        widgetSizeLabel = "Widget mérete",
+        widgetSizeAuto = "Auto",
+        widgetSizeCompact = "Kompakt",
+        widgetSizeMedium = "Közepes",
+        widgetSizeLarge = "Nagy",
+        widgetSizeHint = "Az Auto mód követi a kezdőképernyő rácsát; a widget szélei kézzel is átméretezhetők."
     )
 
     private val ru = AppStrings(
-        appTitle = "Svitlo · Берегово",
-        regionLabel = "Берегово · Закарпаттяобленерго",
+        appTitle = "Світло",
+        regionLabel = "Закарпаттяобленерго",
         tabWidgets = "Виджет",
         tabSchedule = "График",
         tabCustomize = "Вид",
@@ -425,8 +449,14 @@ object LocalizedStrings {
         notificationPermissionReason = "Доступ к уведомлениям необходим Android MediaSessionManager для получения названия трека, исполнителя и обложки. Личные уведомления не сохраняются и не отправляются.",
         openSystemSettings = "Открыть системные настройки",
         widgetSetupGuideTitle = "Как добавить виджет",
-        widgetSetupGuideBody = "1. Удерживайте палец на пустом месте рабочего стола.\n2. Откройте «Виджеты» и найдите Svitlo.\n3. Перетащите виджет — каждый экземпляр хранит свою очередь, оформление и язык.",
+        widgetSetupGuideBody = "1. Удерживайте палец на пустом месте рабочего стола.\n2. Откройте «Виджеты» и найдите Світло.\n3. Перетащите виджет — каждый экземпляр хранит свою очередь, оформление и язык.",
         rawCommandsTitle = "Официальные оперативные команды",
-        errorPrefix = "Ошибка"
+        errorPrefix = "Ошибка",
+        widgetSizeLabel = "Размер виджета",
+        widgetSizeAuto = "Авто",
+        widgetSizeCompact = "Компактный",
+        widgetSizeMedium = "Средний",
+        widgetSizeLarge = "Большой",
+        widgetSizeHint = "Авто подстраивается под сетку рабочего стола; границы виджета также можно растягивать вручную."
     )
 }

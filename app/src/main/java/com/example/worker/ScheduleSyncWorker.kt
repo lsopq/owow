@@ -103,6 +103,27 @@ object WorkScheduler {
         )
     }
 
+    suspend fun enqueueSyncIfMissingOrStale(context: Context, maxAgeMillis: Long = 20L * 60L * 1000L) {
+        val db = SvitloDatabase.getInstance(context)
+        val latestUpdated = db.outageScheduleDao().getAll().maxOfOrNull { it.lastUpdatedMillis } ?: 0L
+        val isMissingOrStale = latestUpdated == 0L || (System.currentTimeMillis() - latestUpdated) > maxAgeMillis
+        if (!isMissingOrStale) return
+
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            IMMEDIATE_SYNC_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
     suspend fun scheduleNextStatusBoundary(context: Context) {
         val db = SvitloDatabase.getInstance(context)
         val configs = db.widgetConfigDao().getAll()

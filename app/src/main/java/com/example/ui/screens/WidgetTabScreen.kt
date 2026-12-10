@@ -26,9 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.PowerOff
@@ -49,10 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +72,7 @@ import com.example.domain.model.PowerState
 import com.example.domain.model.SUPPORTED_QUEUES
 import com.example.domain.model.ScheduleStatus
 import com.example.domain.model.WidgetConfig
+import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
 import com.example.ui.MainUiState
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -93,12 +92,12 @@ fun WidgetTabScreen(
     snackbarHostState: SnackbarHostState,
     onSelectWidget: (Int) -> Unit,
     onSelectQueue: (String) -> Unit,
+    onUpdateWidget: ((WidgetConfig) -> WidgetConfig) -> Unit,
     onRefreshNow: () -> Unit,
     onRequestPinWidget: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    var previewExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -179,16 +178,41 @@ fun WidgetTabScreen(
 
         // Live Interactive Widget Preview matching Glance layout
         item {
-            Box(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+            Box(
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
                 WidgetLivePreviewCard(
                     config = uiState.selectedWidgetConfig,
                     musicEnabled = uiState.appSettings.musicEnabled,
                     status = uiState.selectedStatus,
                     music = uiState.musicState,
-                    expanded = previewExpanded,
-                    onToggleExpand = { previewExpanded = !previewExpanded }
+                    expanded = uiState.selectedWidgetConfig.isExpanded,
+                    onToggleExpand = {
+                        onUpdateWidget { it.copy(isExpanded = !it.isExpanded) }
+                    }
                 )
             }
+        }
+
+        // Widget Size Selector (Auto / Compact / Medium / Large)
+        item {
+            WidgetSizeSelectorCard(
+                selectedPreset = uiState.selectedWidgetConfig.sizePreset,
+                strings = appStrings,
+                onSelectPreset = { preset ->
+                    onUpdateWidget { current ->
+                        val nextExpanded = when (preset) {
+                            WidgetSizePreset.COMPACT -> false
+                            WidgetSizePreset.MEDIUM -> false
+                            WidgetSizePreset.LARGE -> true
+                            WidgetSizePreset.AUTO -> current.isExpanded
+                        }
+                        current.copy(sizePreset = preset, isExpanded = nextExpanded)
+                    }
+                },
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+            )
         }
 
         // Full Schedule Summary directly on Home Screen
@@ -257,7 +281,7 @@ fun WidgetTabScreen(
                         .testTag("pin_widget_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AddToHomeScreen,
+                        imageVector = Icons.Default.Widgets,
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -434,7 +458,10 @@ fun WidgetLivePreviewCard(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalizedStrings.forLanguage(config.language)
-    val scale = config.scaleFactor.coerceIn(0.8f, 1.3f)
+    val isCompactPreset = config.sizePreset == WidgetSizePreset.COMPACT
+    val isLargePreset = config.sizePreset == WidgetSizePreset.LARGE
+    val scale = (if (isCompactPreset) config.scaleFactor * 0.9f else config.scaleFactor)
+        .coerceIn(0.76f, 1.3f)
     val isDark = config.themeMode == WidgetThemeMode.DARK
 
     val baseBg = if (isDark) Color(0xFF0E131A) else Color(0xFFF6F8FB)
@@ -458,6 +485,9 @@ fun WidgetLivePreviewCard(
 
     Box(
         modifier = modifier
+            .then(
+                if (isCompactPreset) Modifier.widthIn(max = 260.dp) else Modifier
+            )
             .fillMaxWidth()
             .clip(shape)
             .background(baseBg.copy(alpha = config.backgroundAlpha.coerceIn(0.15f, 1.0f)))
@@ -478,7 +508,11 @@ fun WidgetLivePreviewCard(
             )
         }
 
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(if (isCompactPreset) 10.dp else 14.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -678,7 +712,7 @@ fun WidgetLivePreviewCard(
                     } else {
                         val parts = buildList {
                             if (config.showTrackTitle && music.title.isNotBlank()) add(music.title)
-                            if (config.showArtist && music.artist.isNotBlank()) add(music.artist)
+                            if (config.showArtist && !isCompactPreset && music.artist.isNotBlank()) add(music.artist)
                         }
                         val joined = parts.joinToString(" — ").ifBlank { strings.noMusicPlaying }
                         if (!music.isPlaying) "❚❚ $joined" else joined
@@ -687,13 +721,63 @@ fun WidgetLivePreviewCard(
                     Text(
                         text = line,
                         color = if (music.hasActiveSession) textColor else secondaryColor,
-                        fontSize = (12.5f * scale).sp,
+                        fontSize = (if (isCompactPreset) 11.5f else if (isLargePreset) 13f else 12.5f * scale).sp,
                         fontWeight = if (music.hasActiveSession && music.isPlaying) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WidgetSizeSelectorCard(
+    selectedPreset: WidgetSizePreset,
+    strings: AppStrings,
+    onSelectPreset: (WidgetSizePreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = strings.widgetSizeLabel,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                WidgetSizePreset.entries.forEach { preset ->
+                    val label = when (preset) {
+                        WidgetSizePreset.AUTO -> strings.widgetSizeAuto
+                        WidgetSizePreset.COMPACT -> strings.widgetSizeCompact
+                        WidgetSizePreset.MEDIUM -> strings.widgetSizeMedium
+                        WidgetSizePreset.LARGE -> strings.widgetSizeLarge
+                    }
+                    FilterChip(
+                        selected = selectedPreset == preset,
+                        onClick = { onSelectPreset(preset) },
+                        label = { Text(label) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("widget_size_${preset.name.lowercase()}")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = strings.widgetSizeHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

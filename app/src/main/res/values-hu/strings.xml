@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Svitlo</string>
-    <string name="widget_description">Kompakt beregszászi áramszünet-ütemterv és zene widget</string>
+    <string name="widget_description">Kompakt áramszünet-ütemterv és zene widget</string>
     <string name="notification_listener_label">Svitlo Médiaolvasó</string>
 </resources>

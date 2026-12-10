@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Svitlo</string>
-    <string name="widget_description">Compact Berehove power outage schedule &amp; music widget</string>
+    <string name="widget_description">Compact power outage schedule &amp; music widget</string>
     <string name="notification_listener_label">Svitlo Media Reader</string>
 </resources>

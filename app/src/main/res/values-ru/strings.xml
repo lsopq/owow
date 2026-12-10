@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Svitlo</string>
-    <string name="widget_description">Компактный виджет графика отключений в Берегово и музыки</string>
-    <string name="notification_listener_label">Svitlo Медиа-сервис</string>
+    <string name="app_name">Світло</string>
+    <string name="widget_description">Компактный виджет графика отключений и музыки</string>
+    <string name="notification_listener_label">Світло Медиа-сервис</string>
 </resources>

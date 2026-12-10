@@ -1,9 +1,11 @@
 package com.example.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -22,8 +24,6 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.lazy.LazyColumn
-import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
@@ -52,15 +52,40 @@ import com.example.domain.calculator.ScheduleStatusCalculator
 import com.example.domain.i18n.AppStrings
 import com.example.domain.i18n.LocalizedStrings
 import com.example.domain.model.AppSettings
+import com.example.domain.model.KYIV_ZONE
 import com.example.domain.model.MusicTrackState
+import com.example.domain.model.OutageSchedule
 import com.example.domain.model.PowerState
 import com.example.domain.model.ScheduleStatus
 import com.example.domain.model.WidgetConfig
+import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
 import com.example.worker.WorkScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+
+internal enum class EffectiveWidgetSize {
+    COMPACT,
+    MEDIUM,
+    LARGE
+}
+
+internal fun resolveEffectiveWidgetSize(
+    preset: WidgetSizePreset,
+    widgetSize: DpSize
+): EffectiveWidgetSize = when (preset) {
+    WidgetSizePreset.COMPACT -> EffectiveWidgetSize.COMPACT
+    WidgetSizePreset.MEDIUM -> EffectiveWidgetSize.MEDIUM
+    WidgetSizePreset.LARGE -> EffectiveWidgetSize.LARGE
+    WidgetSizePreset.AUTO -> when {
+        widgetSize.width < 205.dp || widgetSize.height < 96.dp -> EffectiveWidgetSize.COMPACT
+        widgetSize.width >= 230.dp && widgetSize.height >= 205.dp -> EffectiveWidgetSize.LARGE
+        else -> EffectiveWidgetSize.MEDIUM
+    }
+}
 
 object SvitloWidgetUpdater {
     suspend fun updateAllWidgets(context: Context) {
@@ -105,6 +130,7 @@ class SvitloAppWidget : GlanceAppWidget() {
                 appWidgetId = appWidgetId,
                 config = config,
                 settings = settings,
+                schedule = schedule,
                 status = status,
                 music = music,
                 bgBitmap = bgBitmap,
@@ -115,21 +141,27 @@ class SvitloAppWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun SvitloWidgetContent(
+internal fun SvitloWidgetContent(
     context: Context,
     appWidgetId: Int,
     config: WidgetConfig,
     settings: AppSettings,
+    schedule: OutageSchedule?,
     status: ScheduleStatus,
     music: MusicTrackState,
     bgBitmap: android.graphics.Bitmap?,
     artBitmap: android.graphics.Bitmap?
 ) {
     val strings = LocalizedStrings.forLanguage(config.language)
-    val scale = config.scaleFactor.coerceIn(0.8f, 1.3f)
-    val isDark = config.themeMode == WidgetThemeMode.DARK
     val widgetSize = LocalSize.current
-    val isCompactHeight = widgetSize.height < 165.dp
+    val effectiveSize = resolveEffectiveWidgetSize(config.sizePreset, widgetSize)
+    val baseScale = config.scaleFactor.coerceIn(0.8f, 1.3f)
+    val scale = when (effectiveSize) {
+        EffectiveWidgetSize.COMPACT -> (baseScale * 0.9f).coerceIn(0.76f, 1.15f)
+        EffectiveWidgetSize.MEDIUM -> baseScale
+        EffectiveWidgetSize.LARGE -> baseScale
+    }
+    val isDark = config.themeMode == WidgetThemeMode.DARK
 
     val baseBgColor = if (isDark) Color(0xFF0E131A) else Color(0xFFF6F8FB)
     val surfaceColor = baseBgColor.copy(alpha = config.backgroundAlpha.coerceIn(0.15f, 1.0f))
@@ -150,7 +182,6 @@ private fun SvitloWidgetContent(
         actionParametersOf(ToggleExpandAction.WIDGET_ID_KEY to appWidgetId)
     )
 
-    // Dedicated settings button intent (opens MainActivity for this widget, NEVER a browser/URL)
     val openSettingsIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(MainActivity.EXTRA_APP_WIDGET_ID, appWidgetId)
@@ -163,6 +194,22 @@ private fun SvitloWidgetContent(
     } else {
         null
     }
+
+    val hPad = when (effectiveSize) {
+        EffectiveWidgetSize.COMPACT -> 9.dp
+        EffectiveWidgetSize.MEDIUM -> 12.dp
+        EffectiveWidgetSize.LARGE -> 14.dp
+    }
+    val vPad = when (effectiveSize) {
+        EffectiveWidgetSize.COMPACT -> 6.dp
+        EffectiveWidgetSize.MEDIUM -> 9.dp
+        EffectiveWidgetSize.LARGE -> 10.dp
+    }
+
+    val showTitleChip = effectiveSize != EffectiveWidgetSize.COMPACT && widgetSize.width >= 250.dp
+    val showSettingsButton = effectiveSize != EffectiveWidgetSize.COMPACT || widgetSize.width >= 190.dp
+    val showNextLine = config.showNextSwitch &&
+        (effectiveSize != EffectiveWidgetSize.COMPACT || widgetSize.height >= 72.dp || !config.isExpanded)
 
     Box(
         modifier = GlanceModifier
@@ -190,35 +237,40 @@ private fun SvitloWidgetContent(
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(horizontal = hPad, vertical = vPad)
         ) {
-            // Top Header + Next Switch + Expand/Collapse area (ALWAYS toggles expand via ActionCallback)
-            Column(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .clickable(toggleAction)
+            // Top Header Row: Left info toggles expand; separate Settings and Expand buttons have no nested clickable
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .clickable(toggleAction),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (config.showQueue) {
                         Box(
                             modifier = GlanceModifier
-                                .cornerRadius(8.dp)
+                                .cornerRadius(7.dp)
                                 .background(ColorProvider(chipBgColor))
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .padding(
+                                    horizontal = if (effectiveSize == EffectiveWidgetSize.COMPACT) 6.dp else 7.dp,
+                                    vertical = 3.dp
+                                )
                         ) {
                             Text(
                                 text = config.queue,
+                                maxLines = 1,
                                 style = TextStyle(
                                     color = ColorProvider(textColor),
-                                    fontSize = (13f * scale).sp,
+                                    fontSize = (12.5f * scale).sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
                         }
-                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        Spacer(modifier = GlanceModifier.width(5.dp))
                     }
 
                     if (config.showStatus) {
@@ -229,25 +281,43 @@ private fun SvitloWidgetContent(
                         }
                         Box(
                             modifier = GlanceModifier
-                                .cornerRadius(8.dp)
+                                .cornerRadius(7.dp)
                                 .background(ColorProvider(statusColor.copy(alpha = 0.18f)))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .padding(
+                                    horizontal = if (effectiveSize == EffectiveWidgetSize.COMPACT) 6.dp else 8.dp,
+                                    vertical = 3.dp
+                                )
                         ) {
                             Text(
                                 text = statusLabel,
+                                maxLines = 1,
                                 style = TextStyle(
                                     color = ColorProvider(statusColor),
-                                    fontSize = (13f * scale).sp,
+                                    fontSize = (12.5f * scale).sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
                         }
                     }
 
-                    if (status.isStale || status.hasConflict) {
+                    if (showTitleChip) {
                         Spacer(modifier = GlanceModifier.width(6.dp))
                         Text(
+                            text = strings.appTitle,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(secondaryTextColor),
+                                fontSize = (11.5f * scale).sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    }
+
+                    if (status.isStale || status.hasConflict) {
+                        Spacer(modifier = GlanceModifier.width(5.dp))
+                        Text(
                             text = if (status.hasConflict) "!" else "•",
+                            maxLines = 1,
                             style = TextStyle(
                                 color = ColorProvider(Color(0xFFFFB020)),
                                 fontSize = (13f * scale).sp,
@@ -255,13 +325,14 @@ private fun SvitloWidgetContent(
                             )
                         )
                     }
+                }
 
-                    Spacer(modifier = GlanceModifier.defaultWeight())
-
-                    // Dedicated small settings button -> opens app settings for this widget
+                if (showSettingsButton) {
+                    Spacer(modifier = GlanceModifier.width(4.dp))
                     Box(
                         modifier = GlanceModifier
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .size(32.dp)
+                            .cornerRadius(8.dp)
                             .clickable(actionStartActivity(openSettingsIntent)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -271,41 +342,51 @@ private fun SvitloWidgetContent(
                             modifier = GlanceModifier.size(16.dp)
                         )
                     }
+                }
 
-                    // Dedicated expand / collapse arrow button -> ActionCallback inside widget
+                if (config.showFullSchedule) {
+                    Spacer(modifier = GlanceModifier.width(4.dp))
                     Box(
                         modifier = GlanceModifier
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .size(width = 36.dp, height = 32.dp)
+                            .cornerRadius(8.dp)
+                            .background(ColorProvider(chipBgColor))
                             .clickable(toggleAction),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (config.isExpanded) "▲" else "▼",
                             style = TextStyle(
-                                color = ColorProvider(secondaryTextColor),
-                                fontSize = (13f * scale).sp,
+                                color = ColorProvider(textColor),
+                                fontSize = (12.5f * scale).sp,
                                 fontWeight = FontWeight.Bold
                             )
                         )
                     }
                 }
+            }
 
-                if (config.showNextSwitch) {
-                    Spacer(modifier = GlanceModifier.height(4.dp))
-                    val nextLine = buildNextSwitchText(status, strings)
+            if (showNextLine) {
+                Spacer(modifier = GlanceModifier.height(if (effectiveSize == EffectiveWidgetSize.COMPACT) 2.dp else 4.dp))
+                val nextLine = buildNextSwitchText(status, strings)
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .clickable(toggleAction)
+                ) {
                     Text(
                         text = nextLine,
                         maxLines = 1,
                         style = TextStyle(
                             color = ColorProvider(textColor),
-                            fontSize = (13.5f * scale).sp,
+                            fontSize = (13f * scale).sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
             }
 
-            // Expanded Schedule Section (tapping schedule also collapses back inside widget)
+            // Expanded Schedule Section (Static Column avoids MIUI/HyperOS RemoteViewsService blank list issues)
             if (config.isExpanded && config.showFullSchedule) {
                 Spacer(modifier = GlanceModifier.height(4.dp))
                 Box(
@@ -316,49 +397,75 @@ private fun SvitloWidgetContent(
                 ) {}
                 Spacer(modifier = GlanceModifier.height(4.dp))
 
-                if (isCompactHeight) {
-                    CompactExpandedSchedule(
-                        status = status,
-                        strings = strings,
-                        textColor = textColor,
-                        secondaryColor = secondaryTextColor,
-                        onColor = onColor,
-                        offColor = offColor,
-                        scale = scale,
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .clickable(toggleAction)
-                    )
-                    Spacer(modifier = GlanceModifier.defaultWeight())
-                } else {
-                    ExpandedScheduleList(
-                        status = status,
-                        strings = strings,
-                        textColor = textColor,
-                        secondaryColor = secondaryTextColor,
-                        onColor = onColor,
-                        offColor = offColor,
-                        scale = scale,
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .defaultWeight()
-                            .clickable(toggleAction)
-                    )
+                when (effectiveSize) {
+                    EffectiveWidgetSize.COMPACT -> {
+                        CompactExpandedSchedule(
+                            status = status,
+                            strings = strings,
+                            secondaryColor = secondaryTextColor,
+                            onColor = onColor,
+                            offColor = offColor,
+                            scale = scale,
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .clickable(toggleAction)
+                        )
+                        Spacer(modifier = GlanceModifier.defaultWeight())
+                    }
+                    EffectiveWidgetSize.MEDIUM -> {
+                        MediumOrLargeSchedule(
+                            status = status,
+                            schedule = schedule,
+                            strings = strings,
+                            textColor = textColor,
+                            secondaryColor = secondaryTextColor,
+                            onColor = onColor,
+                            offColor = offColor,
+                            scale = scale,
+                            isLarge = false,
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .defaultWeight()
+                                .clickable(toggleAction)
+                        )
+                    }
+                    EffectiveWidgetSize.LARGE -> {
+                        MediumOrLargeSchedule(
+                            status = status,
+                            schedule = schedule,
+                            strings = strings,
+                            textColor = textColor,
+                            secondaryColor = secondaryTextColor,
+                            onColor = onColor,
+                            offColor = offColor,
+                            scale = scale,
+                            isLarge = true,
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .defaultWeight()
+                                .clickable(toggleAction)
+                        )
+                    }
                 }
             } else {
                 Spacer(modifier = GlanceModifier.defaultWeight())
             }
 
-            // Persistent compact Music Block (always visible when enabled)
+            // Music Block (adapts density cleanly in Compact without clipping)
             if (config.showMusicBlock && settings.musicEnabled) {
-                Spacer(modifier = GlanceModifier.height(5.dp))
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(ColorProvider(dividerColor))
-                ) {}
-                Spacer(modifier = GlanceModifier.height(5.dp))
+                val showDivider = effectiveSize != EffectiveWidgetSize.COMPACT || widgetSize.height >= 92.dp
+                if (showDivider) {
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(ColorProvider(dividerColor))
+                    ) {}
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+                } else {
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                }
 
                 val stripModifier = if (musicPlayerIntent != null) {
                     GlanceModifier
@@ -372,6 +479,8 @@ private fun SvitloWidgetContent(
                     music = music,
                     artBitmap = artBitmap,
                     config = config,
+                    effectiveSize = effectiveSize,
+                    compactHeight = widgetSize.height < 92.dp,
                     strings = strings,
                     textColor = textColor,
                     secondaryTextColor = secondaryTextColor,
@@ -388,7 +497,6 @@ private fun SvitloWidgetContent(
 private fun CompactExpandedSchedule(
     status: ScheduleStatus,
     strings: AppStrings,
-    textColor: Color,
     secondaryColor: Color,
     onColor: Color,
     offColor: Color,
@@ -400,7 +508,7 @@ private fun CompactExpandedSchedule(
             Text(
                 text = strings.noDataExplanation,
                 maxLines = 2,
-                style = TextStyle(color = ColorProvider(secondaryColor), fontSize = (11f * scale).sp)
+                style = TextStyle(color = ColorProvider(secondaryColor), fontSize = (10.5f * scale).sp)
             )
         } else {
             val offSummary = if (status.todayIntervals.isEmpty()) {
@@ -413,99 +521,164 @@ private fun CompactExpandedSchedule(
                 maxLines = 2,
                 style = TextStyle(
                     color = ColorProvider(offColor),
-                    fontSize = (11f * scale).sp,
+                    fontSize = (10.5f * scale).sp,
                     fontWeight = FontWeight.Bold
                 )
             )
             val onSummary = status.lightIntervals.joinToString(", ") { it.formatRange() }
-            Text(
-                text = "${strings.statusOn}: $onSummary",
-                maxLines = 2,
-                style = TextStyle(
-                    color = ColorProvider(onColor),
-                    fontSize = (11f * scale).sp
+            if (onSummary.isNotBlank()) {
+                Text(
+                    text = "${strings.statusOn}: $onSummary",
+                    maxLines = 2,
+                    style = TextStyle(
+                        color = ColorProvider(onColor),
+                        fontSize = (10.5f * scale).sp
+                    )
                 )
-            )
+            }
         }
     }
 }
 
 @Composable
-private fun ExpandedScheduleList(
+private fun MediumOrLargeSchedule(
     status: ScheduleStatus,
+    schedule: OutageSchedule?,
     strings: AppStrings,
     textColor: Color,
     secondaryColor: Color,
     onColor: Color,
     offColor: Color,
     scale: Float,
+    isLarge: Boolean,
     modifier: GlanceModifier = GlanceModifier
 ) {
-    val rows = buildList {
+    val labelSize = if (isLarge) (12f * scale).sp else (11f * scale).sp
+    val itemSize = if (isLarge) (12f * scale).sp else (11f * scale).sp
+
+    Column(modifier = modifier) {
         if (!status.hasData) {
-            add(ScheduleRowItem(label = strings.noDataExplanation, color = secondaryColor, bold = false))
+            Text(
+                text = strings.noDataExplanation,
+                maxLines = 3,
+                style = TextStyle(
+                    color = ColorProvider(secondaryColor),
+                    fontSize = itemSize
+                )
+            )
         } else {
             if (status.hasConflict) {
-                add(ScheduleRowItem(label = "${strings.conflictBadge}: ${strings.conflictTitle}", color = Color(0xFFFFB020), bold = true))
+                Text(
+                    text = "${strings.conflictBadge}: ${strings.conflictTitle}",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFFFFB020)),
+                        fontSize = labelSize,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
             } else if (status.isStale) {
-                add(ScheduleRowItem(label = strings.staleBadge, color = Color(0xFFFFB020), bold = true))
+                Text(
+                    text = strings.staleBadge,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(Color(0xFFFFB020)),
+                        fontSize = labelSize,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
             }
 
-            add(ScheduleRowItem(label = strings.outagesHeader, color = offColor, bold = true))
+            Text(
+                text = strings.outagesHeader,
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(offColor),
+                    fontSize = labelSize,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+
             if (status.todayIntervals.isEmpty()) {
-                add(ScheduleRowItem(label = "  — ${strings.noOutagesToday}", color = secondaryColor, bold = false))
-            } else {
+                Text(
+                    text = "— ${strings.noOutagesToday}",
+                    maxLines = 1,
+                    style = TextStyle(color = ColorProvider(secondaryColor), fontSize = itemSize)
+                )
+            } else if (isLarge || status.todayIntervals.size <= 3) {
                 status.todayIntervals.forEach { iv ->
-                    add(
-                        ScheduleRowItem(
-                            label = "  • ${iv.formatRange(strings.pendingRestore)}",
-                            color = textColor,
-                            bold = false
-                        )
+                    Text(
+                        text = "• ${iv.formatRange(strings.pendingRestore)}",
+                        maxLines = 1,
+                        style = TextStyle(color = ColorProvider(textColor), fontSize = itemSize)
+                    )
+                }
+            } else {
+                // Pair intervals in 2-column lines for Medium widgets so none are clipped
+                status.todayIntervals.chunked(2).forEach { pair ->
+                    Text(
+                        text = pair.joinToString("   ") { "• ${it.formatRange(strings.pendingRestore)}" },
+                        maxLines = 1,
+                        style = TextStyle(color = ColorProvider(textColor), fontSize = itemSize)
                     )
                 }
             }
 
-            add(ScheduleRowItem(label = strings.powerOnHeader, color = onColor, bold = true))
-            status.lightIntervals.forEach { light ->
-                add(
-                    ScheduleRowItem(
-                        label = "  • ${light.formatRange()}",
-                        color = secondaryColor,
-                        bold = false
+            Spacer(modifier = GlanceModifier.height(if (isLarge) 4.dp else 2.dp))
+            Text(
+                text = strings.powerOnHeader,
+                maxLines = 1,
+                style = TextStyle(
+                    color = ColorProvider(onColor),
+                    fontSize = labelSize,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+
+            if (isLarge && status.lightIntervals.size <= 5) {
+                status.lightIntervals.forEach { light ->
+                    Text(
+                        text = "• ${light.formatRange()}",
+                        maxLines = 1,
+                        style = TextStyle(color = ColorProvider(secondaryColor), fontSize = itemSize)
+                    )
+                }
+            } else {
+                val onChunks = status.lightIntervals.chunked(2)
+                onChunks.forEach { pair ->
+                    Text(
+                        text = pair.joinToString("   ") { "• ${it.formatRange()}" },
+                        maxLines = 1,
+                        style = TextStyle(color = ColorProvider(secondaryColor), fontSize = itemSize)
+                    )
+                }
+            }
+
+            if (isLarge && schedule != null) {
+                Spacer(modifier = GlanceModifier.height(3.dp))
+                val updatedStr = Instant.ofEpochMilli(schedule.lastUpdatedMillis)
+                    .atZone(KYIV_ZONE)
+                    .format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
+                Text(
+                    text = "${strings.lastUpdatedLabel}: $updatedStr",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(secondaryColor),
+                        fontSize = (10f * scale).sp
                     )
                 )
             }
         }
     }
-
-    LazyColumn(modifier = modifier) {
-        items(rows) { item ->
-            Text(
-                text = item.label,
-                maxLines = 1,
-                style = TextStyle(
-                    color = ColorProvider(item.color),
-                    fontSize = (11.5f * scale).sp,
-                    fontWeight = if (item.bold) FontWeight.Bold else FontWeight.Normal
-                ),
-                modifier = GlanceModifier.padding(vertical = 1.dp)
-            )
-        }
-    }
 }
-
-private data class ScheduleRowItem(
-    val label: String,
-    val color: Color,
-    val bold: Boolean
-)
 
 @Composable
 private fun WidgetMusicStrip(
     music: MusicTrackState,
     artBitmap: android.graphics.Bitmap?,
     config: WidgetConfig,
+    effectiveSize: EffectiveWidgetSize,
+    compactHeight: Boolean,
     strings: AppStrings,
     textColor: Color,
     secondaryTextColor: Color,
@@ -513,24 +686,28 @@ private fun WidgetMusicStrip(
     scale: Float,
     modifier: GlanceModifier = GlanceModifier
 ) {
+    val showArt = config.showAlbumArt && !(effectiveSize == EffectiveWidgetSize.COMPACT && compactHeight)
+    val showArtist = config.showArtist && effectiveSize != EffectiveWidgetSize.COMPACT
+
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (config.showAlbumArt) {
+        if (showArt) {
+            val artSize = if (effectiveSize == EffectiveWidgetSize.COMPACT) 20.dp else 26.dp
             if (artBitmap != null) {
                 Image(
                     provider = ImageProvider(artBitmap),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = GlanceModifier
-                        .size(26.dp)
+                        .size(artSize)
                         .cornerRadius(6.dp)
                 )
             } else {
                 Box(
                     modifier = GlanceModifier
-                        .size(26.dp)
+                        .size(artSize)
                         .cornerRadius(6.dp)
                         .background(ColorProvider(chipBgColor)),
                     contentAlignment = Alignment.Center
@@ -538,11 +715,11 @@ private fun WidgetMusicStrip(
                     Image(
                         provider = ImageProvider(R.drawable.ic_widget_music_note),
                         contentDescription = null,
-                        modifier = GlanceModifier.size(15.dp)
+                        modifier = GlanceModifier.size(if (effectiveSize == EffectiveWidgetSize.COMPACT) 12.dp else 15.dp)
                     )
                 }
             }
-            Spacer(modifier = GlanceModifier.width(8.dp))
+            Spacer(modifier = GlanceModifier.width(if (effectiveSize == EffectiveWidgetSize.COMPACT) 6.dp else 8.dp))
         }
 
         val lineText = if (!music.hasActiveSession) {
@@ -550,7 +727,7 @@ private fun WidgetMusicStrip(
         } else {
             val parts = buildList {
                 if (config.showTrackTitle && music.title.isNotBlank()) add(music.title)
-                if (config.showArtist && music.artist.isNotBlank()) add(music.artist)
+                if (showArtist && music.artist.isNotBlank()) add(music.artist)
             }
             val joined = parts.joinToString(" — ").ifBlank { strings.noMusicPlaying }
             if (!music.isPlaying) "❚❚ $joined" else joined
@@ -561,7 +738,7 @@ private fun WidgetMusicStrip(
             maxLines = 1,
             style = TextStyle(
                 color = ColorProvider(if (music.hasActiveSession) textColor else secondaryTextColor),
-                fontSize = (12f * scale).sp,
+                fontSize = ((if (effectiveSize == EffectiveWidgetSize.COMPACT) 11f else 12f) * scale).sp,
                 fontWeight = if (music.hasActiveSession && music.isPlaying) FontWeight.Medium else FontWeight.Normal
             ),
             modifier = GlanceModifier.defaultWeight()
@@ -596,7 +773,10 @@ class ToggleExpandAction : ActionCallback {
         parameters: ActionParameters
     ) {
         val manager = GlanceAppWidgetManager(context)
-        val widgetId = parameters[WIDGET_ID_KEY] ?: manager.getAppWidgetId(glanceId)
+        val fromGlance = runCatching { manager.getAppWidgetId(glanceId) }
+            .getOrNull()
+            ?.takeIf { it > 0 && it != AppWidgetManager.INVALID_APPWIDGET_ID }
+        val widgetId = fromGlance ?: parameters[WIDGET_ID_KEY] ?: 0
         val db = SvitloDatabase.getInstance(context)
         val repo = WidgetConfigRepository(db.widgetConfigDao(), db.appSettingsDao())
         repo.toggleWidgetExpanded(widgetId)
@@ -614,6 +794,22 @@ class SvitloWidgetReceiver : GlanceAppWidgetReceiver() {
             val interval = db.appSettingsDao().get()?.refreshIntervalMinutes ?: 30
             WorkScheduler.ensurePeriodicSync(context, interval)
             WorkScheduler.enqueueImmediateSyncWhenOnline(context)
+        }
+    }
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val db = SvitloDatabase.getInstance(context)
+                val interval = db.appSettingsDao().get()?.refreshIntervalMinutes ?: 30
+                WorkScheduler.ensurePeriodicSync(context, interval)
+                WorkScheduler.enqueueSyncIfMissingOrStale(context)
+            }
         }
     }
 

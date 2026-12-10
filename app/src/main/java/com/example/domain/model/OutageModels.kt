@@ -56,6 +56,18 @@ enum class WidgetThemeMode {
     }
 }
 
+enum class WidgetSizePreset {
+    AUTO,
+    COMPACT,
+    MEDIUM,
+    LARGE;
+
+    companion object {
+        fun fromName(name: String?): WidgetSizePreset =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: AUTO
+    }
+}
+
 data class OutageInterval(
     val startTime: LocalTime,
     val endTime: LocalTime?,
@@ -127,6 +139,7 @@ data class WidgetConfig(
     val appWidgetId: Int,
     val queue: String = "1.1",
     val themeMode: WidgetThemeMode = WidgetThemeMode.DARK,
+    val sizePreset: WidgetSizePreset = WidgetSizePreset.AUTO,
     val backgroundUri: String? = null,
     val backgroundAlpha: Float = 0.92f,
     val textColorHex: Long = 0xFFF2F5F8L,

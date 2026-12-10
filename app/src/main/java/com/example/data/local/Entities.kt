@@ -11,6 +11,7 @@ import com.example.domain.model.OutageInterval
 import com.example.domain.model.OutageSchedule
 import com.example.domain.model.OutageType
 import com.example.domain.model.WidgetConfig
+import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,7 +56,8 @@ data class WidgetConfigEntity(
     val showArtist: Boolean,
     val showFullSchedule: Boolean,
     val isExpanded: Boolean,
-    val languageCode: String
+    val languageCode: String,
+    val sizePreset: String = WidgetSizePreset.AUTO.name
 )
 
 @Entity(tableName = "app_settings")
@@ -188,6 +190,7 @@ fun WidgetConfigEntity.toDomain(): WidgetConfig = WidgetConfig(
     appWidgetId = appWidgetId,
     queue = queue,
     themeMode = WidgetThemeMode.fromName(themeMode),
+    sizePreset = WidgetSizePreset.fromName(sizePreset),
     backgroundUri = backgroundUri,
     backgroundAlpha = backgroundAlpha,
     textColorHex = textColorHex,
@@ -211,6 +214,7 @@ fun WidgetConfig.toEntity(): WidgetConfigEntity = WidgetConfigEntity(
     appWidgetId = appWidgetId,
     queue = queue,
     themeMode = themeMode.name,
+    sizePreset = sizePreset.name,
     backgroundUri = backgroundUri,
     backgroundAlpha = backgroundAlpha,
     textColorHex = textColorHex,

@@ -48,6 +48,7 @@ import com.example.data.repository.WidgetConfigRepository
 import com.example.domain.i18n.AppStrings
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.WidgetConfig
+import com.example.domain.model.WidgetSizePreset
 import com.example.domain.model.WidgetThemeMode
 import com.example.ui.MainUiState
 import kotlin.math.roundToInt
@@ -122,6 +123,26 @@ fun CustomizeTabScreen(
                     }
                 }
             }
+        }
+
+        // Widget Size Preset (Auto / Compact / Medium / Large)
+        item {
+            WidgetSizeSelectorCard(
+                selectedPreset = config.sizePreset,
+                strings = strings,
+                onSelectPreset = { preset ->
+                    onUpdateWidget { current ->
+                        val nextExpanded = when (preset) {
+                            WidgetSizePreset.COMPACT -> false
+                            WidgetSizePreset.MEDIUM -> false
+                            WidgetSizePreset.LARGE -> true
+                            WidgetSizePreset.AUTO -> current.isExpanded
+                        }
+                        current.copy(sizePreset = preset, isExpanded = nextExpanded)
+                    }
+                },
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+            )
         }
 
         // Widget Language Selector (UK / EN / HU / RU)

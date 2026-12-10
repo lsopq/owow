@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
         AppSettingsEntity::class,
         MusicStateEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SvitloDatabase : RoomDatabase() {
@@ -25,13 +27,24 @@ abstract class SvitloDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: SvitloDatabase? = null
 
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE widget_configs ADD COLUMN sizePreset TEXT NOT NULL DEFAULT 'AUTO'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): SvitloDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     SvitloDatabase::class.java,
                     "svitlo_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

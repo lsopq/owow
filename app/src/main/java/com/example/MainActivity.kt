@@ -207,6 +207,7 @@ fun SvitloMainScaffold(
                             snackbarHostState = snackbarHostState,
                             onSelectWidget = onSelectWidget,
                             onSelectQueue = onSelectQueue,
+                            onUpdateWidget = onUpdateWidget,
                             onRefreshNow = onRefreshNow,
                             onRequestPinWidget = onRequestPinWidget
                         )
