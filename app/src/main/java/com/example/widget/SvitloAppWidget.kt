@@ -94,7 +94,7 @@ class SvitloAppWidget : GlanceAppWidget() {
 
         val bgBitmap = WidgetBitmapHelper.loadBackgroundBitmap(context, config.backgroundUri)
         val artBitmap = if (music.hasActiveSession && config.showAlbumArt) {
-            WidgetBitmapHelper.loadAlbumArt(music.artCachePath)
+            WidgetBitmapHelper.loadAlbumArt(context, music.artCachePath)
         } else {
             null
         }

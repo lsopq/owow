@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -93,12 +94,16 @@ class OutageRepository(
                 val imgMember = imgResp.members.firstOrNull()
                 val path = imgMember?.value
                 if (!path.isNullOrBlank()) {
-                    val fullUrl = if (path.startsWith("http")) {
+                    val candidateUrl = if (path.startsWith("http://", ignoreCase = true) ||
+                        path.startsWith("https://", ignoreCase = true)
+                    ) {
                         path
                     } else {
                         NetworkModule.BASE_API_URL.trimEnd('/') + "/" + path.trimStart('/')
                     }
-                    officialImageUrl = fullUrl
+                    val fullUrl = sanitizeHttpsUrl(candidateUrl)
+                    if (fullUrl != null) {
+                        officialImageUrl = fullUrl
 
                     val pubInstant = ZakarpatCommandParser.parseIsoInstant(imgMember.date)
                     imagePubMillis = pubInstant?.toEpochMilli()
@@ -119,7 +124,8 @@ class OutageRepository(
                             FileOutputStream(outFile).use { it.write(imageBytes) }
                             officialImageLocalPath = outFile.absolutePath
                         }
-                        imageIntervalsByQueue = GpvImageScheduleParser.parseBytes(imageBytes)
+                            imageIntervalsByQueue = GpvImageScheduleParser.parseBytes(imageBytes)
+                        }
                     }
                 }
             } catch (t: Throwable) {
@@ -282,15 +288,39 @@ class OutageRepository(
             }
         }
 
+    internal fun sanitizeHttpsUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        val normalized = if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring(7)
+        } else {
+            trimmed
+        }
+        val parsed = normalized.toHttpUrlOrNull() ?: return null
+        if (!parsed.isHttps) return null
+        val host = parsed.host.lowercase()
+        val isTrustedHost = host == "zakarpat.energy" ||
+            host.endsWith(".zakarpat.energy") ||
+            host == "api-outage-zakarpat-energy.inneti.net" ||
+            host.endsWith(".inneti.net")
+        return if (isTrustedHost) parsed.toString() else null
+    }
+
     private fun downloadImageBytes(url: String): ByteArray? {
+        val safeUrl = sanitizeHttpsUrl(url) ?: return null
         val request = Request.Builder()
-            .url(url)
+            .url(safeUrl)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
             .header("Accept", "image/png,image/*,*/*")
             .build()
+        val maxBytes = 10 * 1024 * 1024L
         return runCatching {
             httpClient.newCall(request).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.bytes() else null
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body ?: return@use null
+                val contentLength = body.contentLength()
+                if (contentLength > maxBytes) return@use null
+                val bytes = body.bytes()
+                if (bytes.size > maxBytes) null else bytes
             }
         }.getOrNull()
     }

@@ -18,13 +18,38 @@ object WidgetBitmapHelper {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
 
-    fun loadAlbumArt(path: String?, cornerPx: Float = 16f): Bitmap? {
+    fun isAllowedAlbumArtFile(context: Context, path: String?): File? {
+        if (path.isNullOrBlank()) return null
+        return runCatching {
+            val allowedDir = File(context.filesDir, "album_art").canonicalFile
+            val file = File(path).canonicalFile
+            if (file.path.startsWith(allowedDir.path + File.separator) && file.isFile) file else null
+        }.getOrNull()
+    }
+
+    fun resolveAllowedBackgroundUri(context: Context, uriString: String?): Uri? {
+        if (uriString.isNullOrBlank()) return null
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            when (uri.scheme) {
+                "file" -> {
+                    val filePath = uri.path ?: return@runCatching null
+                    val allowedDir = File(context.filesDir, "widget_bg").canonicalFile
+                    val target = File(filePath).canonicalFile
+                    if (target.path.startsWith(allowedDir.path + File.separator) && target.isFile) uri else null
+                }
+                "content" -> uri
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    fun loadAlbumArt(context: Context, path: String?, cornerPx: Float = 16f): Bitmap? {
         if (path.isNullOrBlank()) return null
         val key = "art:$path"
         memoryCache.get(key)?.let { if (!it.isRecycled) return it }
 
-        val file = File(path)
-        if (!file.exists()) return null
+        val file = isAllowedAlbumArtFile(context, path) ?: return null
 
         return runCatching {
             val raw = BitmapFactory.decodeFile(file.absolutePath) ?: return null
@@ -45,11 +70,14 @@ object WidgetBitmapHelper {
         memoryCache.get(key)?.let { if (!it.isRecycled) return it }
 
         return runCatching {
-            val uri = Uri.parse(uriString)
+            val uri = resolveAllowedBackgroundUri(context, uriString) ?: return null
+
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
+
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
 
             var inSampleSize = 1
             while (boundsOpts.outWidth / inSampleSize > maxWidth ||

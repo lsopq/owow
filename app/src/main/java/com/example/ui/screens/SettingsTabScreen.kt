@@ -205,7 +205,9 @@ fun SettingsTabScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                    }
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()

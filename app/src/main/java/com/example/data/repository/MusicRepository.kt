@@ -45,6 +45,7 @@ class MusicRepository(
         if (!hasActiveSession) {
             newHash = null
             newPath = null
+            cleanOldCacheFiles(keepFileName = null)
         } else if (artBitmap != null) {
             val scaled = downscaleIfNeeded(artBitmap, 192)
             val bytes = ByteArrayOutputStream().use { out ->
@@ -107,7 +108,7 @@ class MusicRepository(
         return digest.joinToString("") { "%02x".format(it) }.take(24)
     }
 
-    private fun cleanOldCacheFiles(keepFileName: String) {
+    private fun cleanOldCacheFiles(keepFileName: String?) {
         artDir.listFiles()?.forEach { file ->
             if (file.name != keepFileName && file.isFile) {
                 file.delete()

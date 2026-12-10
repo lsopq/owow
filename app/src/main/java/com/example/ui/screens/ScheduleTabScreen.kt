@@ -350,7 +350,9 @@ fun ScheduleTabScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NetworkModule.OFFICIAL_SCHEDULE_PAGE)))
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NetworkModule.OFFICIAL_SCHEDULE_PAGE)))
+                            }
                         },
                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                     ) {
@@ -361,7 +363,9 @@ fun ScheduleTabScreen(
 
                     OutlinedButton(
                         onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NetworkModule.OFFICIAL_UPDATED_INFO_PAGE)))
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NetworkModule.OFFICIAL_UPDATED_INFO_PAGE)))
+                            }
                         },
                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                     ) {
@@ -375,27 +379,41 @@ fun ScheduleTabScreen(
     }
 
     if (showChartDialog && !schedule?.officialImageUrl.isNullOrBlank()) {
-        val imgRef = schedule?.officialImageUrl.orEmpty()
-        val model: Any = if (imgRef.startsWith("/")) java.io.File(imgRef) else imgRef
-        AlertDialog(
-            onDismissRequest = { showChartDialog = false },
-            title = { Text(strings.officialChartButton) },
-            text = {
-                Image(
-                    painter = rememberAsyncImagePainter(model),
-                    contentDescription = strings.officialChartButton,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showChartDialog = false }) {
-                    Text("OK")
-                }
+        val imgRef = schedule.officialImageUrl.orEmpty()
+        val model: Any? = if (imgRef.startsWith("/")) {
+            val allowedDir = java.io.File(context.filesDir.canonicalPath)
+            val candidate = java.io.File(imgRef).canonicalFile
+            if (candidate.path.startsWith(allowedDir.path + java.io.File.separator) && candidate.isFile) {
+                candidate
+            } else {
+                null
             }
-        )
+        } else if (imgRef.startsWith("https://", ignoreCase = true)) {
+            imgRef
+        } else {
+            null
+        }
+        if (model != null) {
+            AlertDialog(
+                onDismissRequest = { showChartDialog = false },
+                title = { Text(strings.officialChartButton) },
+                text = {
+                    Image(
+                        painter = rememberAsyncImagePainter(model),
+                        contentDescription = strings.officialChartButton,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp)
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showChartDialog = false }) {
+                        Text("OK")
+                    }
+                }
+            )
+        }
     }
 }
 

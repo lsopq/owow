@@ -18,10 +18,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class SvitloNotificationListenerService : NotificationListenerService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val publishMutex = Mutex()
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeControllers: List<MediaController> = emptyList()
     private val controllerCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
@@ -99,31 +102,33 @@ class SvitloNotificationListenerService : NotificationListenerService() {
 
     private fun publishBestSession(controllers: List<MediaController>) {
         val selected = MusicSessionHelper.pickPrimaryController(controllers)
+        val snapshot = selected?.let { MusicSessionHelper.extractSnapshot(it) }
         scope.launch {
-            val db = SvitloDatabase.getInstance(applicationContext)
-            val repo = MusicRepository(applicationContext, db.musicStateDao())
-            val changed = if (selected == null) {
-                repo.updateTrack(
-                    isPlaying = false,
-                    hasActiveSession = false,
-                    title = "",
-                    artist = "",
-                    packageName = null,
-                    artBitmap = null
-                )
-            } else {
-                val snapshot = MusicSessionHelper.extractSnapshot(selected)
-                repo.updateTrack(
-                    isPlaying = snapshot.isPlaying,
-                    hasActiveSession = snapshot.hasActiveSession,
-                    title = snapshot.title,
-                    artist = snapshot.artist,
-                    packageName = snapshot.packageName,
-                    artBitmap = snapshot.artBitmap
-                )
-            }
-            if (changed) {
-                SvitloWidgetUpdater.updateAllWidgets(applicationContext)
+            publishMutex.withLock {
+                val db = SvitloDatabase.getInstance(applicationContext)
+                val repo = MusicRepository(applicationContext, db.musicStateDao())
+                val changed = if (snapshot == null) {
+                    repo.updateTrack(
+                        isPlaying = false,
+                        hasActiveSession = false,
+                        title = "",
+                        artist = "",
+                        packageName = null,
+                        artBitmap = null
+                    )
+                } else {
+                    repo.updateTrack(
+                        isPlaying = snapshot.isPlaying,
+                        hasActiveSession = snapshot.hasActiveSession,
+                        title = snapshot.title,
+                        artist = snapshot.artist,
+                        packageName = snapshot.packageName,
+                        artBitmap = snapshot.artBitmap
+                    )
+                }
+                if (changed) {
+                    SvitloWidgetUpdater.updateAllWidgets(applicationContext)
+                }
             }
         }
     }
@@ -160,13 +165,16 @@ object MusicSessionHelper {
             context.contentResolver,
             "enabled_notification_listeners"
         ) ?: return false
-        val expected = ComponentName(context, SvitloNotificationListenerService::class.java)
-            .flattenToString()
-        val shortExpected = "${context.packageName}/${SvitloNotificationListenerService::class.java.name}"
-        return flat.split(':').any { entry ->
-            entry.equals(expected, ignoreCase = true) ||
-                entry.equals(shortExpected, ignoreCase = true) ||
-                entry.contains(SvitloNotificationListenerService::class.java.simpleName)
+        val expectedComponent = ComponentName(context, SvitloNotificationListenerService::class.java)
+        val expected = expectedComponent.flattenToString()
+        val shortExpected = expectedComponent.flattenToShortString()
+        return flat.split(':').any { rawEntry ->
+            val entry = rawEntry.trim()
+            if (entry.isEmpty()) return@any false
+            val parsed = ComponentName.unflattenFromString(entry)
+            parsed == expectedComponent ||
+                entry.equals(expected, ignoreCase = true) ||
+                entry.equals(shortExpected, ignoreCase = true)
         }
     }
 

@@ -247,21 +247,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun copyUriToAppStorage(sourceUri: Uri, widgetId: Int): String? {
+        if (sourceUri.scheme != "content") return null
         val ctx = getApplication<Application>()
         val dir = File(ctx.filesDir, "widget_bg").apply { mkdirs() }
         val target = File(dir, "bg_${widgetId}_${System.currentTimeMillis()}.jpg")
-        dir.listFiles()?.forEach { existing ->
-            if (existing.name.startsWith("bg_${widgetId}_")) {
-                existing.delete()
-            }
-        }
         return runCatching {
-            ctx.contentResolver.openInputStream(sourceUri)?.use { input ->
+            val copiedBytes = ctx.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(target).use { output ->
                     input.copyTo(output)
                 }
+            } ?: 0L
+            if (copiedBytes <= 0L) {
+                target.delete()
+                return@runCatching null
+            }
+            dir.listFiles()?.forEach { existing ->
+                if (existing.name != target.name && existing.name.startsWith("bg_${widgetId}_")) {
+                    existing.delete()
+                }
             }
             Uri.fromFile(target).toString()
+        }.onFailure {
+            target.delete()
         }.getOrNull()
     }
 }

@@ -22,6 +22,7 @@ import com.example.widget.SvitloWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -142,18 +143,23 @@ object WorkScheduler {
 }
 
 class BootCompletedReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
-            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val db = SvitloDatabase.getInstance(context)
-                    val interval = db.appSettingsDao().get()?.refreshIntervalMinutes ?: 30
-                    WorkScheduler.ensurePeriodicSync(context, interval)
-                    WorkScheduler.enqueueImmediateSyncWhenOnline(context)
-                    SvitloWidgetUpdater.updateAllWidgets(context)
+                    withTimeout(8_000L) {
+                        runCatching {
+                            val db = SvitloDatabase.getInstance(context)
+                            val interval = db.appSettingsDao().get()?.refreshIntervalMinutes ?: 30
+                            WorkScheduler.ensurePeriodicSync(context, interval)
+                            WorkScheduler.enqueueImmediateSyncWhenOnline(context)
+                            SvitloWidgetUpdater.updateAllWidgets(context)
+                        }
+                    }
                 } finally {
                     pendingResult.finish()
                 }

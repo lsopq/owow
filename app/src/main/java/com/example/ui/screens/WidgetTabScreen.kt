@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,8 +80,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.PowerOffRed
 import com.example.ui.theme.PowerOnGreen
 import com.example.ui.theme.StaleAmber
+import com.example.widget.WidgetBitmapHelper
 import kotlinx.coroutines.launch
-import java.io.File
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
@@ -452,6 +453,9 @@ fun WidgetLivePreviewCard(
 
     val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
 
+    val context = LocalContext.current
+    val allowedBackgroundUri = WidgetBitmapHelper.resolveAllowedBackgroundUri(context, config.backgroundUri)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -459,9 +463,9 @@ fun WidgetLivePreviewCard(
             .background(baseBg.copy(alpha = config.backgroundAlpha.coerceIn(0.15f, 1.0f)))
             .border(1.dp, dividerColor, shape)
     ) {
-        if (!config.backgroundUri.isNullOrBlank()) {
+        if (allowedBackgroundUri != null) {
             Image(
-                painter = rememberAsyncImagePainter(model = config.backgroundUri),
+                painter = rememberAsyncImagePainter(model = allowedBackgroundUri),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
@@ -640,7 +644,7 @@ fun WidgetLivePreviewCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (config.showAlbumArt) {
-                        val artFile = music.artCachePath?.let { File(it) }?.takeIf { it.exists() }
+                        val artFile = WidgetBitmapHelper.isAllowedAlbumArtFile(context, music.artCachePath)
                         if (music.hasActiveSession && artFile != null) {
                             Image(
                                 painter = rememberAsyncImagePainter(artFile),
