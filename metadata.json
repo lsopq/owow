@@ -1,0 +1,6 @@
+{
+  "name": "Svitlo",
+  "description": "Compact Berehove power outage schedule widgets and live media display",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

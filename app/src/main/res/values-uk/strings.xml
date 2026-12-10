@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Svitlo</string>
+    <string name="widget_description">Компактний віджет графіка відключень у Берегові та музики</string>
+    <string name="notification_listener_label">Svitlo Читач медіа</string>
+</resources>

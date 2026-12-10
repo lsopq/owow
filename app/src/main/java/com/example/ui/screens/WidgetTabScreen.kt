@@ -1,0 +1,695 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddToHomeScreen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.PowerOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.rememberAsyncImagePainter
+import com.example.data.repository.WidgetConfigRepository
+import com.example.domain.i18n.AppStrings
+import com.example.domain.i18n.LocalizedStrings
+import com.example.domain.model.KYIV_ZONE
+import com.example.domain.model.MusicTrackState
+import com.example.domain.model.PowerState
+import com.example.domain.model.SUPPORTED_QUEUES
+import com.example.domain.model.ScheduleStatus
+import com.example.domain.model.WidgetConfig
+import com.example.domain.model.WidgetThemeMode
+import com.example.ui.MainUiState
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.PowerOffRed
+import com.example.ui.theme.PowerOnGreen
+import com.example.ui.theme.StaleAmber
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WidgetTabScreen(
+    uiState: MainUiState,
+    appStrings: AppStrings,
+    snackbarHostState: SnackbarHostState,
+    onSelectWidget: (Int) -> Unit,
+    onSelectQueue: (String) -> Unit,
+    onRefreshNow: () -> Unit,
+    onRequestPinWidget: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    var previewExpanded by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        item {
+            Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = appStrings.widgetPreviewTitle,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = appStrings.tapToExpandHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onRefreshNow,
+                        enabled = !uiState.isRefreshing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("refresh_now_button")
+                    ) {
+                        if (uiState.isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = appStrings.refreshNow,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (uiState.isRefreshing) appStrings.refreshing else appStrings.refreshNow)
+                    }
+                }
+            }
+        }
+
+        if (uiState.allWidgetConfigs.size > 1) {
+            item {
+                Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.allWidgetConfigs.forEachIndexed { idx, cfg ->
+                            val label = if (cfg.appWidgetId == WidgetConfigRepository.PREVIEW_WIDGET_ID) {
+                                appStrings.defaultTemplateWidget
+                            } else {
+                                "${appStrings.activeWidget} #${idx} (${cfg.queue})"
+                            }
+                            FilterChip(
+                                selected = cfg.appWidgetId == uiState.selectedWidgetId,
+                                onClick = { onSelectWidget(cfg.appWidgetId) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("widget_chip_${cfg.appWidgetId}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Interactive Widget Preview matching Glance layout
+        item {
+            Box(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                WidgetLivePreviewCard(
+                    config = uiState.selectedWidgetConfig,
+                    musicEnabled = uiState.appSettings.musicEnabled,
+                    status = uiState.selectedStatus,
+                    music = uiState.musicState,
+                    expanded = previewExpanded,
+                    onToggleExpand = { previewExpanded = !previewExpanded }
+                )
+            }
+        }
+
+        // Full Schedule Summary directly on Home Screen
+        item {
+            HomeScheduleSummaryCard(
+                uiState = uiState,
+                strings = appStrings,
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+            )
+        }
+
+        // Queue Picker for Selected Widget
+        item {
+            Card(
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "${appStrings.selectQueue} · ${uiState.selectedWidgetConfig.queue}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SUPPORTED_QUEUES.forEach { queue ->
+                            val selected = queue == uiState.selectedWidgetConfig.queue
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectQueue(queue) },
+                                label = {
+                                    Text(
+                                        text = queue,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("queue_chip_$queue")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Add Widget to Home Screen CTA
+        item {
+            Column(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        val launched = onRequestPinWidget()
+                        if (!launched) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(appStrings.pinWidgetNotSupported)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("pin_widget_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddToHomeScreen,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(appStrings.addWidgetToHome)
+                }
+            }
+        }
+
+        if (!uiState.syncStatusMessage.isNullOrBlank()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${appStrings.errorPrefix}: ${uiState.syncStatusMessage}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScheduleSummaryCard(
+    uiState: MainUiState,
+    strings: AppStrings,
+    modifier: Modifier = Modifier
+) {
+    val status = uiState.selectedStatus
+    val schedule = uiState.selectedSchedule
+    val statusColor = when (status.powerState) {
+        PowerState.ON -> PowerOnGreen
+        PowerState.OFF -> PowerOffRed
+        PowerState.NO_DATA -> StaleAmber
+    }
+    val formatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm") }
+
+    Card(
+        modifier = modifier.testTag("home_schedule_summary_card"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (status.powerState == PowerState.OFF) Icons.Default.PowerOff else Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "${strings.selectQueue} ${uiState.selectedWidgetConfig.queue}",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                Text(
+                    text = when (status.powerState) {
+                        PowerState.ON -> strings.statusOn
+                        PowerState.OFF -> strings.statusOff
+                        PowerState.NO_DATA -> strings.statusNoData
+                    },
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = statusColor
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            val nextText = when {
+                !status.hasData -> strings.noDataExplanation
+                status.nextSwitchPending -> "${strings.nextOnPrefix}: ${strings.pendingRestore}"
+                status.nextSwitchTime != null -> {
+                    val t = "%02d:%02d".format(status.nextSwitchTime.hour, status.nextSwitchTime.minute)
+                    val p = if (status.nextSwitchIsOff) strings.nextOffPrefix else strings.nextOnPrefix
+                    "$t $p"
+                }
+                status.todayIntervals.isEmpty() -> strings.noOutagesToday
+                else -> strings.nextSwitchUnknown
+            }
+            Text(
+                text = nextText,
+                fontFamily = JetBrainsMonoFontFamily,
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            if (status.hasData) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = strings.outagesHeader,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PowerOffRed
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                if (status.todayIntervals.isEmpty()) {
+                    Text(
+                        text = "— ${strings.noOutagesToday}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    status.todayIntervals.forEach { iv ->
+                        Text(
+                            text = "• ${iv.formatRange(strings.pendingRestore)}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = strings.powerOnHeader,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PowerOnGreen
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                status.lightIntervals.forEach { light ->
+                    Text(
+                        text = "• ${light.formatRange()}",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (schedule != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(8.dp))
+                val updatedStr = Instant.ofEpochMilli(schedule.lastUpdatedMillis)
+                    .atZone(KYIV_ZONE).format(formatter)
+                Text(
+                    text = "${strings.lastUpdatedLabel}: $updatedStr · ${schedule.sourceName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetLivePreviewCard(
+    config: WidgetConfig,
+    musicEnabled: Boolean,
+    status: ScheduleStatus,
+    music: MusicTrackState,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalizedStrings.forLanguage(config.language)
+    val scale = config.scaleFactor.coerceIn(0.8f, 1.3f)
+    val isDark = config.themeMode == WidgetThemeMode.DARK
+
+    val baseBg = if (isDark) Color(0xFF0E131A) else Color(0xFFF6F8FB)
+    val chipBg = if (isDark) Color(0xFF1C2430) else Color(0xFFE4E9F1)
+    val dividerColor = if (isDark) Color(0x33FFFFFF) else Color(0x22000000)
+
+    val textColor = Color(config.textColorHex)
+    val secondaryColor = textColor.copy(alpha = 0.72f)
+    val onColor = Color(config.onStatusColorHex)
+    val offColor = Color(config.offStatusColorHex)
+    val statusColor = when (status.powerState) {
+        PowerState.ON -> onColor
+        PowerState.OFF -> offColor
+        PowerState.NO_DATA -> Color(0xFFFFB020)
+    }
+
+    val shape = RoundedCornerShape(config.cornerRadiusDp.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(baseBg.copy(alpha = config.backgroundAlpha.coerceIn(0.15f, 1.0f)))
+            .border(1.dp, dividerColor, shape)
+    ) {
+        if (!config.backgroundUri.isNullOrBlank()) {
+            Image(
+                painter = rememberAsyncImagePainter(model = config.backgroundUri),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            val scrimAlpha = (1f - config.backgroundAlpha.coerceIn(0.15f, 0.95f)).coerceIn(0.18f, 0.85f)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(baseBg.copy(alpha = scrimAlpha))
+            )
+        }
+
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .testTag("preview_expand_toggle")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (config.showQueue) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(chipBg)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = config.queue,
+                                color = textColor,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (13f * scale).sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    if (config.showStatus) {
+                        val statusText = when (status.powerState) {
+                            PowerState.ON -> strings.statusOn
+                            PowerState.OFF -> strings.statusOff
+                            PowerState.NO_DATA -> strings.statusNoData
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(statusColor.copy(alpha = 0.18f))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = statusText,
+                                color = statusColor,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (13f * scale).sp
+                            )
+                        }
+                    }
+
+                    if (status.isStale || status.hasConflict) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (status.hasConflict) strings.conflictBadge else strings.staleBadge,
+                            color = Color(0xFFFFB020),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (10f * scale).sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (expanded) strings.collapseHint else strings.expandHint,
+                        tint = secondaryColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                if (config.showNextSwitch) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val nextLine = when {
+                        !status.hasData -> strings.statusNoData
+                        status.nextSwitchPending -> "${strings.nextOnPrefix}: ${strings.pendingRestore}"
+                        status.nextSwitchTime != null -> {
+                            val t = "%02d:%02d".format(status.nextSwitchTime.hour, status.nextSwitchTime.minute)
+                            val p = if (status.nextSwitchIsOff) strings.nextOffPrefix else strings.nextOnPrefix
+                            "$t $p"
+                        }
+                        status.todayIntervals.isEmpty() -> strings.noOutagesToday
+                        else -> strings.nextSwitchUnknown
+                    }
+                    Text(
+                        text = nextLine,
+                        color = textColor,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (15f * scale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded && config.showFullSchedule,
+                enter = androidx.compose.animation.expandVertically(spring()),
+                exit = androidx.compose.animation.shrinkVertically(spring())
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = dividerColor)
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (!status.hasData) {
+                        Text(
+                            text = strings.noDataExplanation,
+                            color = secondaryColor,
+                            fontSize = (12f * scale).sp
+                        )
+                    } else {
+                        Text(
+                            text = strings.outagesHeader,
+                            color = offColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (12f * scale).sp
+                        )
+                        if (status.todayIntervals.isEmpty()) {
+                            Text(
+                                text = "  — ${strings.noOutagesToday}",
+                                color = secondaryColor,
+                                fontSize = (12f * scale).sp
+                            )
+                        } else {
+                            status.todayIntervals.forEach { iv ->
+                                Text(
+                                    text = "  • ${iv.formatRange(strings.pendingRestore)}",
+                                    color = textColor,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = (12f * scale).sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = strings.powerOnHeader,
+                            color = onColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (12f * scale).sp
+                        )
+                        status.lightIntervals.forEach { light ->
+                            Text(
+                                text = "  • ${light.formatRange()}",
+                                color = secondaryColor,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = (12f * scale).sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (config.showMusicBlock && musicEnabled) {
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = dividerColor)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (config.showAlbumArt) {
+                        val artFile = music.artCachePath?.let { File(it) }?.takeIf { it.exists() }
+                        if (music.hasActiveSession && artFile != null) {
+                            Image(
+                                painter = rememberAsyncImagePainter(artFile),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(chipBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MusicNote,
+                                    contentDescription = null,
+                                    tint = secondaryColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    val line = if (!music.hasActiveSession) {
+                        strings.noMusicPlaying
+                    } else {
+                        val parts = buildList {
+                            if (config.showTrackTitle && music.title.isNotBlank()) add(music.title)
+                            if (config.showArtist && music.artist.isNotBlank()) add(music.artist)
+                        }
+                        val joined = parts.joinToString(" — ").ifBlank { strings.noMusicPlaying }
+                        if (!music.isPlaying) "❚❚ $joined" else joined
+                    }
+
+                    Text(
+                        text = line,
+                        color = if (music.hasActiveSession) textColor else secondaryColor,
+                        fontSize = (12.5f * scale).sp,
+                        fontWeight = if (music.hasActiveSession && music.isPlaying) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
